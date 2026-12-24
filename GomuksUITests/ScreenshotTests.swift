@@ -19,6 +19,13 @@ final class ScreenshotTests: XCTestCase {
 		app.launch()
 	}
 
+	override func tearDown() async throws {
+		if (testRun?.totalFailureCount ?? 0) > 0 {
+			print(app.collectionViews["timeline"].debugDescription)
+			screenshot("failure")
+		}
+	}
+
 	private func screenshot(_ name: String) {
 		let screenshot = app.screenshot()
 		if let directory = environment["GOMUKS_SCREENSHOT_DIR"] {
