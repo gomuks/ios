@@ -10,7 +10,6 @@ struct VoiceRecordingBar: View {
 				withAnimation(.snappy) { recorder.cancel() }
 			}
 			.foregroundStyle(.red)
-			.frame(width: 44, height: 44)
 			Text(Duration.seconds(recorder.duration), format: .time(pattern: .minuteSecond))
 				.font(.callout.monospacedDigit())
 			HStack(spacing: 2) {
@@ -28,9 +27,7 @@ struct VoiceRecordingBar: View {
 			}
 			.font(.title)
 			.foregroundStyle(.tint)
-			.frame(width: 44, height: 44)
 		}
-		.labelStyle(.iconOnly)
-		.buttonStyle(.plain)
+		.buttonStyle(.icon(width: 44, height: 44))
 	}
 }

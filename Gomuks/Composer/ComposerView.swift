@@ -123,10 +123,8 @@ struct ComposerView: View {
 				return .handled
 			}
 			Button("Emoji", systemImage: "face.smiling") { isPickingEmoji = true }
-				.labelStyle(.iconOnly)
-				.buttonStyle(.plain)
+				.buttonStyle(.icon(width: 34, height: 44))
 				.foregroundStyle(.secondary)
-				.frame(width: 34, height: 44)
 			if canSend || isUploading || context.editing != nil {
 				Button(action: send) {
 					Image(systemName: context.editing == nil ? "arrow.up" : "checkmark")
@@ -143,10 +141,8 @@ struct ComposerView: View {
 				.transition(.scale.combined(with: .opacity))
 			} else if context.attachment == nil {
 				Button("Record voice message", systemImage: "mic", action: startRecording)
-					.labelStyle(.iconOnly)
-					.buttonStyle(.plain)
+					.buttonStyle(.icon(width: 34, height: 44))
 					.foregroundStyle(.secondary)
-					.frame(width: 34, height: 44)
 			}
 		}
 		.padding(.trailing, canSend || isUploading || context.editing != nil ? 0 : 8)
@@ -352,10 +348,8 @@ struct CancelButton: View {
 
 	var body: some View {
 		Button("Cancel", systemImage: "xmark.circle.fill", action: action)
-			.labelStyle(.iconOnly)
-			.buttonStyle(.plain)
+			.buttonStyle(.icon(width: 36, height: 36))
 			.foregroundStyle(.secondary)
-			.frame(width: 36, height: 36)
 	}
 }
 
