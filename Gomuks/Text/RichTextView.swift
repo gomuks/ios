@@ -117,13 +117,25 @@ private struct BlockView: View {
 
 private struct ListView: View {
 	let items: [ListItem]
+	@ScaledMetric private var digitWidth = 11.0
+
+	private var markerWidth: Double {
+		if items.contains(where: { $0.isChecked != nil }) {
+			return digitWidth * 2
+		}
+		let digits = items.compactMap(\.number).map { String($0).count }.max() ?? 0
+		return digitWidth * Double(digits) + digitWidth / 2
+	}
 
 	var body: some View {
-		Grid(alignment: .topLeading, horizontalSpacing: 6, verticalSpacing: 4) {
+		// A Grid would split the width evenly between the markers and the text, which wraps long items too early.
+		VStack(alignment: .leading, spacing: 4) {
 			ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-				GridRow {
+				HStack(alignment: .top, spacing: 6) {
 					marker(item)
-						.gridColumnAlignment(.trailing)
+						.lineLimit(1)
+						.fixedSize()
+						.frame(minWidth: markerWidth, alignment: .trailing)
 					BlockList(blocks: item.content)
 				}
 			}
@@ -221,13 +233,15 @@ private struct InlineMediaView: View {
 	let image: InlineImage
 	@Environment(\.richTextOptions) private var options
 
+	private var size: ImageSize { image.size ?? ImageSize(width: 320, height: 240) }
+
 	var body: some View {
 		if options.showsImages {
 			RemoteImage(request: ImageRequest(uri: image.uri)) { _ in
 				RoundedRectangle(cornerRadius: 8).fill(.quaternary)
 			}
-			.frame(maxWidth: image.size?.width ?? 320, maxHeight: image.size?.height ?? 240, alignment: .leading)
-			.aspectRatio(image.size.map { $0.width / $0.height }, contentMode: .fit)
+			.frame(maxWidth: size.width, maxHeight: size.height)
+			.aspectRatio(size.width / size.height, contentMode: .fit)
 			.accessibilityLabel(image.alt)
 		} else {
 			Text(image.alt)

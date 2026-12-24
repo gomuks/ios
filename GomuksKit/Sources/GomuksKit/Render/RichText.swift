@@ -39,6 +39,11 @@ public struct InlineImage: Hashable, Sendable {
 public struct ImageSize: Hashable, Sendable {
 	public let width: Double
 	public let height: Double
+
+	public init(width: Double, height: Double) {
+		self.width = width
+		self.height = height
+	}
 }
 
 public enum Inline: Hashable, Sendable {
