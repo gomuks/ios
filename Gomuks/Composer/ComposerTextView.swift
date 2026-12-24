@@ -81,6 +81,13 @@ struct ComposerTextView: UIViewRepresentable {
 			(view as? PastingTextView)?.updatePlaceholder()
 		}
 
+		/// Bouncing is only enabled for closing the keyboard by swiping down, so text that fits shouldn't move.
+		func scrollViewDidScroll(_ view: UIScrollView) {
+			if view.contentSize.height <= view.bounds.height, view.contentOffset.y != 0 {
+				view.contentOffset.y = 0
+			}
+		}
+
 		func textViewDidBeginEditing(_ view: UITextView) {
 			isFocused = true
 			parent.isFocused = true
