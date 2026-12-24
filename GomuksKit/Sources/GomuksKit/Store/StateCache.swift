@@ -47,6 +47,10 @@ actor StateCache {
 			throw CacheError(errorDescription: "Failed to open cache database")
 		}
 		database = handle
+		var backupExclusion = URLResourceValues()
+		backupExclusion.isExcludedFromBackup = true
+		var file = path
+		try? file.setResourceValues(backupExclusion)
 		try execute("PRAGMA journal_mode=WAL")
 		if try query("PRAGMA user_version", { Int(sqlite3_column_int64($0, 0)) }).first != Self.schemaVersion {
 			try execute("DROP TABLE IF EXISTS cache")

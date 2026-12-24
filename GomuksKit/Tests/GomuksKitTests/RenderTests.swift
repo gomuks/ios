@@ -114,4 +114,10 @@ struct RenderTests {
 		#expect(EmojiCategory.standard.count == 9)
 		#expect(EmojiCategory.standard.flatMap(\.emoji).contains { $0.matches("thumbsup") })
 	}
+
+	@Test func findsPreviewableLinks() {
+		let text = "See https://example.com/a_b?c=d. and HTTP://Example.org, not https://matrix.to/#/@a:b or https://example.com/a_b?c=d"
+		#expect(LinkFinder.previewableURLs(in: text) == ["https://example.com/a_b?c=d", "HTTP://Example.org"])
+		#expect(LinkFinder.previewableURLs(in: "no links").isEmpty)
+	}
 }
