@@ -11,22 +11,27 @@ struct LocationView: View {
 	}
 
 	var body: some View {
-		if let location = GeoLocation(uri: event.content["geo_uri"]?.string), let url = mapURL(location) {
-			Link(destination: url) {
+		if let location = GeoLocation(uri: event.content["geo_uri"]?.string) {
+			Button { openInMaps(location) } label: {
 				VStack(alignment: .leading, spacing: 6) {
 					MapSnapshot(location: location)
 					Label(description, systemImage: "mappin.and.ellipse").multilineTextAlignment(.leading)
 				}
 			}
+			.buttonStyle(.plain)
+			.foregroundStyle(.tint)
 			.accessibilityHint("Opens in Maps")
 		} else {
 			Label(description, systemImage: "mappin.slash")
 		}
 	}
 
-	private func mapURL(_ location: GeoLocation) -> URL? {
-		let coordinates = location.uri.dropFirst("geo:".count)
-		return URL(string: "https://maps.apple.com/?ll=\(coordinates)&q=\(coordinates)")
+	private func openInMaps(_ location: GeoLocation) {
+		let item = MKMapItem(
+			location: CLLocation(latitude: location.latitude, longitude: location.longitude), address: nil
+		)
+		item.name = description
+		item.openInMaps()
 	}
 }
 
