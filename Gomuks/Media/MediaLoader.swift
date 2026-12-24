@@ -1,0 +1,167 @@
+import CryptoKit
+import GomuksKit
+import ImageIO
+import UIKit
+
+struct ImageRequest: Hashable, Sendable {
+	let uri: ContentURI
+	var isEncrypted = false
+	/// Whether to use the small thumbnail that the backend generates for avatars.
+	var isAvatar = false
+	var maxPixelSize = 1600.0
+}
+
+final class LoadedImage: Sendable {
+	let image: UIImage
+	/// The original file if it has more than one frame.
+	let animationData: Data?
+
+	init(image: UIImage, animationData: Data?) {
+		self.image = image
+		self.animationData = animationData
+	}
+}
+
+struct UnsupportedImageError: LocalizedError {
+	let errorDescription: String? = "This image format isn't supported"
+}
+
+/// Downloads media from the backend, with an in-memory cache for images and a size-limited disk cache for all files.
+actor MediaLoader {
+	private static let directory = URL.cachesDirectory.appending(path: "media")
+	private static let maxDiskSize = 500 * 1024 * 1024
+
+	private let connection: BackendConnection
+	private nonisolated(unsafe) let memoryCache = NSCache<NSString, LoadedImage>()
+	private var downloads: [String: Task<URL, any Error>] = [:]
+	private var failedUntil: [String: Date] = [:]
+
+	init(connection: BackendConnection) {
+		self.connection = connection
+		memoryCache.totalCostLimit = 128 * 1024 * 1024
+		Task.detached(priority: .background) { Self.pruneDiskCache() }
+	}
+
+	private static func memoryKey(_ request: ImageRequest) -> NSString {
+		"\(request.uri.string) \(request.isAvatar) \(request.maxPixelSize)" as NSString
+	}
+
+	nonisolated func cachedImage(_ request: ImageRequest) -> LoadedImage? {
+		memoryCache.object(forKey: Self.memoryKey(request))
+	}
+
+	func image(_ request: ImageRequest) async throws -> LoadedImage {
+		if let cached = cachedImage(request) {
+			return cached
+		}
+		let file = try await file(request.uri, isEncrypted: request.isEncrypted, isAvatar: request.isAvatar)
+		let image = try await Self.decode(file, maxPixelSize: request.maxPixelSize)
+		let pixels = image.image.size.width * image.image.size.height
+		memoryCache.setObject(
+			image, forKey: Self.memoryKey(request), cost: Int(pixels) * 4 + (image.animationData?.count ?? 0)
+		)
+		return image
+	}
+
+	/// Returns the location of the file in the disk cache, downloading it first if necessary.
+	func file(_ uri: ContentURI, isEncrypted: Bool, isAvatar: Bool = false) async throws -> URL {
+		let hash = SHA256.hash(data: Data("\(uri.string) \(isAvatar)".utf8))
+		let name = hash.map { String(format: "%02x", $0) }.joined()
+		let destination = Self.directory.appending(path: name)
+		if FileManager.default.fileExists(atPath: destination.path) {
+			try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: destination.path)
+			return destination
+		}
+		if let download = downloads[name] {
+			return try await download.value
+		}
+		if let retryAt = failedUntil[name], retryAt > .now {
+			throw URLError(.resourceUnavailable)
+		}
+		let url = connection.mediaURL(uri, isEncrypted: isEncrypted, isAvatar: isAvatar)
+		let download = Task {
+			let (temporary, _) = try await connection.download(url)
+			try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+			try? FileManager.default.removeItem(at: destination)
+			try FileManager.default.moveItem(at: temporary, to: destination)
+			return destination
+		}
+		downloads[name] = download
+		defer { downloads[name] = nil }
+		do {
+			return try await download.value
+		} catch BackendError.unexpectedStatus(let status, let message) {
+			failedUntil[name] = .now.addingTimeInterval(5 * 60)
+			throw BackendError.unexpectedStatus(status, message)
+		}
+	}
+
+	/// Returns a copy of the file with its original name, for previewing and sharing it.
+	func exportFile(_ media: MediaContent) async throws -> URL {
+		guard let uri = media.uri else {
+			throw URLError(.badURL)
+		}
+		let file = try await file(uri, isEncrypted: media.isEncrypted)
+		let directory = URL.temporaryDirectory.appending(path: "export/\(file.lastPathComponent)")
+		try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+		let destination = directory.appending(path: media.safeFilename)
+		if !FileManager.default.fileExists(atPath: destination.path) {
+			try FileManager.default.copyItem(at: file, to: destination)
+		}
+		return destination
+	}
+
+	func clear() {
+		memoryCache.removeAllObjects()
+		try? FileManager.default.removeItem(at: Self.directory)
+		try? FileManager.default.removeItem(at: URL.temporaryDirectory.appending(path: "export"))
+	}
+
+	@concurrent
+	private static func decode(_ file: URL, maxPixelSize: Double) async throws -> LoadedImage {
+		let data = try Data(contentsOf: file, options: .mappedIfSafe)
+		guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+			throw UnsupportedImageError()
+		}
+		let options: [CFString: Any] = [
+			kCGImageSourceCreateThumbnailFromImageAlways: true,
+			kCGImageSourceCreateThumbnailWithTransform: true,
+			kCGImageSourceShouldCacheImmediately: true,
+			kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+		]
+		guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+			throw UnsupportedImageError()
+		}
+		return LoadedImage(
+			image: UIImage(cgImage: image), animationData: CGImageSourceGetCount(source) > 1 ? data : nil
+		)
+	}
+
+	private static func pruneDiskCache() {
+		try? FileManager.default.removeItem(at: URL.temporaryDirectory.appending(path: "export"))
+		let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+		let files = (try? FileManager.default.contentsOfDirectory(
+			at: directory, includingPropertiesForKeys: Array(keys)
+		)) ?? []
+		let newestFirst = files.compactMap { url -> (url: URL, size: Int, date: Date)? in
+			guard let values = try? url.resourceValues(forKeys: keys) else {
+				return nil
+			}
+			return (url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
+		}.sorted { $0.date > $1.date }
+		var total = 0
+		for file in newestFirst {
+			total += file.size
+			if total > maxDiskSize {
+				try? FileManager.default.removeItem(at: file.url)
+			}
+		}
+	}
+}
+
+extension MediaContent {
+	fileprivate var safeFilename: String {
+		let name = filename.replacing("/", with: "_")
+		return name.hasPrefix(".") ? "_" + name : name
+	}
+}

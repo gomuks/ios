@@ -1,0 +1,155 @@
+import AVKit
+import GomuksKit
+import SwiftUI
+
+/// A muted, looping video without controls.
+struct LoopingVideo: UIViewRepresentable {
+	let url: URL
+	let onFailure: @MainActor @Sendable () -> Void
+
+	func makeUIView(context: Context) -> LoopingPlayerView {
+		LoopingPlayerView(url: url, onFailure: onFailure)
+	}
+
+	func updateUIView(_ view: LoopingPlayerView, context: Context) {}
+
+	static func dismantleUIView(_ view: LoopingPlayerView, coordinator: ()) {
+		view.stop()
+	}
+
+	final class LoopingPlayerView: UIView {
+		private let player = AVQueuePlayer()
+		private var looper: AVPlayerLooper?
+		private var statusObservation: NSKeyValueObservation?
+
+		override static var layerClass: AnyClass { AVPlayerLayer.self }
+
+		init(url: URL, onFailure: @escaping @MainActor @Sendable () -> Void) {
+			super.init(frame: .zero)
+			let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+			self.looper = looper
+			player.isMuted = true
+			player.preventsDisplaySleepDuringVideoPlayback = false
+			(layer as? AVPlayerLayer)?.player = player
+			statusObservation = player.observe(\.currentItem?.status) { player, _ in
+				if player.currentItem?.status == .failed {
+					Task { @MainActor in onFailure() }
+				}
+			}
+		}
+
+		@available(*, unavailable)
+		required init?(coder: NSCoder) {
+			fatalError("init(coder:) has not been implemented")
+		}
+
+		override func didMoveToWindow() {
+			super.didMoveToWindow()
+			if window == nil {
+				player.pause()
+			} else {
+				player.play()
+			}
+		}
+
+		func stop() {
+			player.pause()
+			looper?.disableLooping()
+			statusObservation = nil
+		}
+	}
+}
+
+/// A full screen video player that streams from the backend.
+struct FullScreenVideo: View {
+	let media: MediaContent
+	let url: URL
+	@State private var player: AVPlayer?
+	@State private var hasFailed = false
+	@Environment(\.dismiss) private var dismiss
+
+	var body: some View {
+		NavigationStack {
+			Group {
+				if hasFailed {
+					ContentUnavailableView {
+						Label("Can't play video", systemImage: "play.slash")
+					} description: {
+						Text("This video format isn't supported on this device.")
+					} actions: {
+						ShareMediaButton(media: media)
+							.buttonStyle(.glassProminent)
+					}
+				} else if let player {
+					VideoPlayer(player: player)
+						.ignoresSafeArea()
+				}
+			}
+			.frame(maxWidth: .infinity, maxHeight: .infinity)
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button(role: .close) { dismiss() }
+				}
+				ToolbarItem(placement: .primaryAction) {
+					ShareMediaButton(media: media)
+				}
+			}
+		}
+		.task {
+			try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+			let item = AVPlayerItem(url: url)
+			let player = AVPlayer(playerItem: item)
+			self.player = player
+			player.play()
+			for await status in item.publisher(for: \.status).values where status == .failed {
+				hasFailed = true
+			}
+		}
+		.onDisappear { player?.pause() }
+	}
+}
+
+struct ShareMediaButton: View {
+	let media: MediaContent
+	@Environment(Session.self) private var session
+	@State private var file: URL?
+	@State private var isLoading = false
+
+	var body: some View {
+		if let file {
+			ShareLink(item: file)
+		} else {
+			Button("Share", systemImage: "square.and.arrow.up") {
+				isLoading = true
+				session.perform {
+					defer { isLoading = false }
+					let file = try await session.media.exportFile(media)
+					self.file = file
+					ShareSheet.present([file])
+				}
+			}
+			.disabled(isLoading)
+		}
+	}
+}
+
+enum ShareSheet {
+	@MainActor
+	static func present(_ items: [Any]) {
+		let scene = UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }
+			.first { $0.activationState == .foregroundActive }
+		guard var presenter = scene?.keyWindow?.rootViewController else {
+			return
+		}
+		while let presented = presenter.presentedViewController {
+			presenter = presented
+		}
+		let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+		controller.popoverPresentationController?.sourceView = presenter.view
+		controller.popoverPresentationController?.sourceRect = CGRect(
+			x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0
+		)
+		controller.popoverPresentationController?.permittedArrowDirections = []
+		presenter.present(controller, animated: true)
+	}
+}
