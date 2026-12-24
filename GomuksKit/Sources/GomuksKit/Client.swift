@@ -428,6 +428,22 @@ public final class Client {
 		return (events.reversed().map(\.eventID), response["next_batch"]?.nonEmptyString)
 	}
 
+	public func searchMessages(
+		_ term: String, in room: RoomStore, isLocal: Bool, isSortedByTime: Bool, nextBatch: String? = nil
+	) async throws -> (events: [String], nextBatch: String?) {
+		var params: [String: JSONValue] = [
+			"search_term": .string(term), "limit": 50, "room_ids": [.string(room.roomID)],
+			"sort_by_time": .bool(isSortedByTime),
+		]
+		params["next_batch"] = nextBatch.map(JSONValue.string)
+		let response = try await request(isLocal ? "search_local" : "search_server", .object(params))
+		let events = response["events"]?.array?.compactMap(Event.init) ?? []
+		for event in (response["related_events"]?.array?.compactMap(Event.init) ?? []) + events {
+			room.applyIfMissing(event)
+		}
+		return (events.map(\.eventID), response["next_batch"]?.nonEmptyString)
+	}
+
 	public func getEditHistory(_ event: Event, in room: RoomStore) async throws -> [Event] {
 		let edits = try await relatedEvents(to: event, in: room, relation: "m.replace")
 		guard var original = Event(event.raw) else {

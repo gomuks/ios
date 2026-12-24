@@ -8,6 +8,7 @@ enum Panel: Hashable, Identifiable {
 	case room(String)
 	case members(String)
 	case pinnedMessages(String)
+	case search(String)
 	case user(String, roomID: String?)
 	case roomPreview(String, via: [String])
 	case thread(roomID: String, rootID: String)
