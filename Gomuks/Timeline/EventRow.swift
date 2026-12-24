@@ -1,0 +1,258 @@
+import GomuksKit
+import SwiftUI
+
+struct EventRow: View {
+	let item: TimelineItem
+	let context: RoomContext
+	var showsReceipts = true
+
+	@Environment(Session.self) private var session
+
+	private var event: Event { item.event }
+	private var room: RoomStore { context.room }
+	private var isSmallReply: Bool { session.preferences.bool(.smallReplies, roomID: room.roomID) }
+
+	private var replyID: String? {
+		guard !item.kind.isSmall, !item.isRedacted else {
+			return nil
+		}
+		return context.threadRoot != nil && event.isFallbackReply ? nil : event.replyTo
+	}
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 2) {
+			if item.startsNewDay {
+				DateSeparator(date: event.date)
+			}
+			Group {
+				if item.kind.isSmall {
+					SmallEventView(item: item, room: room)
+				} else if item.isCompactThreadMessage {
+					CompactThreadMessage(event: event, room: room)
+				} else {
+					message
+				}
+			}
+			.padding(.horizontal, 6)
+			.background(highlight, in: .rect(cornerRadius: 10))
+			.padding(.horizontal, -6)
+			if showsReceipts, session.preferences.bool(.displayReadReceipts, roomID: room.roomID) {
+				ReceiptList(eventIDs: item.receiptEventIDs, room: room)
+			}
+		}
+		.padding(.top, item.showsSender && !item.kind.isSmall ? 8 : 2)
+		.task(id: event.sender) { session.client.requestMember(event.sender, in: room) }
+		.accessibilityElement(children: .contain)
+		.accessibilityIdentifier("event")
+	}
+
+	private var highlight: Color {
+		if context.highlightedEvent == event.eventID {
+			.accentColor.opacity(0.25)
+		} else if event.unreadType.contains(.highlight) {
+			.yellow.opacity(0.15)
+		} else if event.isSoftFailed {
+			.red.opacity(0.1)
+		} else {
+			.clear
+		}
+	}
+
+	private var message: some View {
+		HStack(alignment: .top, spacing: 10) {
+			if item.showsSender {
+				SenderAvatar(event: event, room: room, size: 36)
+					.padding(.top, replyID != nil && isSmallReply ? 20 : 2)
+			} else {
+				Color.clear.frame(width: 36, height: 1)
+			}
+			VStack(alignment: .leading, spacing: 3) {
+				if let replyID, isSmallReply {
+					ReplyPreview(eventID: replyID, context: context, isCompact: true)
+				}
+				if item.showsSender {
+					SenderLine(event: event, room: room)
+				}
+				if let replyID, !isSmallReply {
+					ReplyPreview(eventID: replyID, context: context)
+				}
+				EventBody(item: item, room: room)
+				if !item.isRedacted {
+					URLPreviewList(event: event, room: room)
+				}
+				if let error = event.realSendError {
+					Label(error, systemImage: "exclamationmark.triangle.fill")
+						.font(.caption)
+						.foregroundStyle(.red)
+				}
+				if let editedAt = event.lastEditTimestamp {
+					Button("edited at \(Date(timeIntervalSince1970: Double(editedAt) / 1000).timeDescription)") {
+						session.panel = .editHistory(roomID: room.roomID, event.rowID)
+					}
+					.buttonStyle(.plain)
+					.font(.caption2)
+					.foregroundStyle(.secondary)
+				}
+				if !event.reactions.isEmpty, !item.isRedacted {
+					ReactionList(event: event, room: room)
+				}
+			}
+			.frame(maxWidth: .infinity, alignment: .leading)
+			if event.sender == session.client.userID, event.transactionID != nil {
+				SendStatus(event: event)
+			}
+		}
+	}
+}
+
+private struct DateSeparator: View {
+	let date: Date
+
+	var body: some View {
+		Text(date, format: .dateTime.weekday(.wide).day().month(.wide).year())
+			.font(.footnote.weight(.semibold))
+			.foregroundStyle(.secondary)
+			.frame(maxWidth: .infinity)
+			.padding(.vertical, 12)
+			.accessibilityAddTraits(.isHeader)
+	}
+}
+
+struct SenderAvatar: View {
+	let event: Event
+	let room: RoomStore
+	let size: Double
+	@Environment(Session.self) private var session
+
+	var body: some View {
+		let profile = room.member(event.sender)
+		let messageProfile = PerMessageProfile(event)
+		Button {
+			session.panel = .user(event.sender, roomID: room.roomID)
+		} label: {
+			AvatarView(
+				id: messageProfile?.id ?? event.sender,
+				name: messageProfile?.displayName ?? profile?.displayName,
+				url: messageProfile?.avatarURL ?? profile?.avatarURL,
+				isEncrypted: messageProfile?.avatarURL == nil
+					? profile?.avatarIsEncrypted ?? false : messageProfile?.isAvatarEncrypted ?? false,
+				size: size
+			)
+		}
+		.buttonStyle(.plain)
+		.accessibilityLabel("View profile of \(room.displayName(event.sender))")
+	}
+}
+
+struct SenderLine: View {
+	let event: Event
+	let room: RoomStore
+
+	var body: some View {
+		let messageProfile = PerMessageProfile(event)
+		let realName = room.displayName(event.sender)
+		let name = messageProfile?.displayName ?? realName
+		HStack(alignment: .firstTextBaseline, spacing: 6) {
+			Text(name)
+				.font(.subheadline.bold())
+				.foregroundStyle(Color.sender(messageProfile?.id ?? event.sender))
+				.lineLimit(1)
+			if name != realName {
+				Text("via \(Text(realName).foregroundStyle(Color.sender(event.sender)))")
+					.font(.caption)
+					.foregroundStyle(.secondary)
+					.lineLimit(1)
+			}
+			Text(event.date.timeDescription)
+				.font(.caption)
+				.foregroundStyle(.secondary)
+				.layoutPriority(1)
+		}
+	}
+}
+
+private struct SmallEventView: View {
+	let item: TimelineItem
+	let room: RoomStore
+	@Environment(Session.self) private var session
+
+	var body: some View {
+		HStack(alignment: .firstTextBaseline, spacing: 10) {
+			SenderAvatar(event: item.event, room: room, size: 18)
+				.frame(width: 36, alignment: .trailing)
+				.alignmentGuide(.firstTextBaseline) { $0.height * 0.78 }
+			Group {
+				if item.kind == .state, let description = StateDescription(item.event, in: room) {
+					HStack(spacing: 6) {
+						Text(description.text)
+						ForEach(Array(description.avatars.enumerated()), id: \.offset) { index, url in
+							if index > 0 {
+								Image(systemName: "arrow.right").imageScale(.small)
+							}
+							AvatarView(id: item.event.stateKey ?? item.event.sender, name: nil, url: url, size: 20)
+						}
+					}
+				} else {
+					Button("{ \"type\": \"\(item.event.type)\" }") {
+						session.panel = .source(roomID: room.roomID, item.event.rowID)
+					}
+					.buttonStyle(.plain)
+					.font(.caption.monospaced())
+				}
+			}
+			.frame(maxWidth: .infinity, alignment: .leading)
+			Text(item.event.date.timeDescription).font(.caption2)
+		}
+		.font(.footnote)
+		.foregroundStyle(.secondary)
+		.padding(.vertical, 2)
+	}
+}
+
+private struct CompactThreadMessage: View {
+	let event: Event
+	let room: RoomStore
+	@Environment(Session.self) private var session
+
+	var body: some View {
+		Button {
+			if let root = event.threadRoot {
+				session.panel = .thread(roomID: room.roomID, rootID: root)
+			}
+		} label: {
+			HStack(spacing: 6) {
+				Image(systemName: "bubble.left.and.text.bubble.right")
+					.foregroundStyle(event.threadRoot.map(Color.sender) ?? .secondary)
+					.frame(width: 36, alignment: .trailing)
+				Text("""
+					\(Text(room.displayName(event.sender)).bold().foregroundStyle(Color.sender(event.sender))) \
+					\(EventSummary.text(event, in: room))
+					""")
+					.lineLimit(1)
+			}
+			.font(.footnote)
+			.frame(maxWidth: .infinity, alignment: .leading)
+			.contentShape(.rect)
+		}
+		.buttonStyle(.plain)
+		.padding(.vertical, 2)
+	}
+}
+
+private struct SendStatus: View {
+	let event: Event
+
+	var body: some View {
+		Group {
+			if event.realSendError != nil {
+				Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red).accessibilityLabel("Failed to send")
+			} else if event.isLocalEcho {
+				Image(systemName: "clock").accessibilityLabel("Sending")
+			} else {
+				Image(systemName: "checkmark.circle").accessibilityLabel("Sent")
+			}
+		}
+		.font(.caption2)
+		.foregroundStyle(.secondary)
+	}
+}

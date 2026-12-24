@@ -1,0 +1,178 @@
+import GomuksKit
+import SwiftUI
+
+struct RoomView: View {
+	let context: RoomContext
+
+	@Environment(Session.self) private var session
+	@Environment(\.scenePhase) private var scenePhase
+
+	private var room: RoomStore { context.room }
+	private var client: Client { session.client }
+
+	var body: some View {
+		timeline
+			.safeAreaInset(edge: .bottom, spacing: 0) {
+				ComposerView(context: context)
+					.overlay(alignment: .topTrailing) { scrollToBottomButton }
+			}
+			.navigationBarTitleDisplayMode(.inline)
+			.toolbar { toolbar }
+			.modifier(MessageActions(context: context))
+			.task {
+				session.perform { try await client.loadRoomState(room) }
+			}
+			.onAppear { room.touch() }
+			.onDisappear { room.touch() }
+			.onChange(of: session.jumpTarget?.eventID, initial: true) {
+				if let target = session.jumpTarget, target.roomID == room.roomID {
+					session.jumpTarget = nil
+					session.perform { try await context.jump(to: target.eventID) }
+				}
+			}
+	}
+
+	private var timeline: some View {
+		GeometryReader { geometry in
+			let items = TimelineBuilder(room: room, preferences: client.preferences).build(room.timeline)
+			TimelineView(
+				items: items, context: context, insets: geometry.safeAreaInsets,
+				isLoading: room.hasMoreHistory, onReachStart: loadHistory
+			)
+			.ignoresSafeArea()
+			.overlay {
+				if items.isEmpty, !room.hasMoreHistory {
+					ContentUnavailableView("No messages", systemImage: "bubble")
+				}
+			}
+			.onChange(of: ReadState(
+				newest: items.last?.id, isVisible: scenePhase == .active && context.isAtBottom,
+				isInitialized: client.isInitialized
+			), initial: true) { _, state in
+				if state.isVisible, state.isInitialized, state.newest != nil {
+					Task { try? await client.markRead(room) }
+				}
+			}
+			// The history is dropped when resuming fails, so it has to be loaded again after reconnecting.
+			.task(id: client.isInitialized && room.timeline.isEmpty) {
+				if client.isInitialized, room.timeline.isEmpty {
+					loadHistory()
+				}
+			}
+		}
+	}
+
+	private struct ReadState: Equatable {
+		let newest: EventRowID?
+		let isVisible: Bool
+		let isInitialized: Bool
+	}
+
+	private func loadHistory() {
+		guard client.isInitialized else {
+			return
+		}
+		session.perform { try await client.loadMoreHistory(room) }
+	}
+
+	@ViewBuilder
+	private var scrollToBottomButton: some View {
+		if !context.isAtBottom {
+			Button("Scroll to bottom", systemImage: "chevron.down") { context.scrollToBottom() }
+				.labelStyle(.iconOnly)
+				.font(.body.weight(.semibold))
+				.frame(width: 44, height: 44)
+				.contentShape(.circle)
+				.buttonStyle(.plain)
+				.glassEffect(.regular.interactive(), in: .circle)
+				.padding(.trailing, 12)
+				.offset(y: -52)
+				.transition(.scale.combined(with: .opacity))
+		}
+	}
+
+	@ToolbarContentBuilder
+	private var toolbar: some ToolbarContent {
+		ToolbarItem(placement: .principal) {
+			Button {
+				session.panel = .room(room.roomID)
+			} label: {
+				HStack(spacing: 8) {
+					AvatarView(room: room.meta, size: 32)
+					VStack(alignment: .leading, spacing: 0) {
+						HStack(spacing: 4) {
+							Text(room.meta.displayName).font(.headline).lineLimit(1)
+							if room.meta.isEncrypted {
+								Image(systemName: "lock.fill")
+									.font(.caption2)
+									.foregroundStyle(.secondary)
+									.accessibilityLabel("Encrypted")
+							}
+						}
+						if let topic = room.meta.topic {
+							Text(topic.split(separator: "\n").first.map(String.init) ?? "")
+								.font(.caption)
+								.foregroundStyle(.secondary)
+								.lineLimit(1)
+						}
+					}
+				}
+				.contentShape(.rect)
+			}
+			.buttonStyle(.plain)
+			.accessibilityHint("Opens room info")
+			.accessibilityIdentifier("room-header")
+		}
+		if !room.pinnedEvents.isEmpty {
+			ToolbarItem(placement: .primaryAction) {
+				Button("Pinned messages", systemImage: "pin") {
+					session.panel = .pinnedMessages(room.roomID)
+				}
+			}
+		}
+	}
+}
+
+/// Sheets and dialogs opened from the menu of a message.
+struct MessageActions: ViewModifier {
+	@Bindable var context: RoomContext
+	@Environment(Session.self) private var session
+	@State private var reason = ""
+
+	func body(content: Content) -> some View {
+		content
+			.sheet(item: $context.reactionTarget) { event in
+				EmojiPicker(room: context.room, allowsFreeform: true) { emoji in
+					session.perform {
+						try await session.client.toggleReaction(
+							emoji.key, shortcode: emoji.name, to: event, in: context.room
+						)
+					}
+				}
+			}
+			.alert(
+				context.reasonPrompt?.action == .report ? "Report message" : "Remove message",
+				isPresented: Binding { context.reasonPrompt != nil } set: { if !$0 { context.reasonPrompt = nil } },
+				presenting: context.reasonPrompt
+			) { prompt in
+				TextField("Reason (optional)", text: $reason)
+				Button(prompt.action == .report ? "Send Report" : "Remove", role: .destructive) { confirm(prompt) }
+				Button("Cancel", role: .cancel) { reason = "" }
+			} message: { prompt in
+				Text(prompt.action == .report
+					? "Report this message to your homeserver administrator?"
+					: "Permanently remove the content of this event?")
+			}
+	}
+
+	private func confirm(_ prompt: RoomContext.ReasonPrompt) {
+		let reason = reason
+		self.reason = ""
+		session.perform {
+			switch prompt.action {
+			case .report: try await session.client.report(prompt.event, in: context.room, reason: reason)
+			case .redact: try await session.client.redact(prompt.event.eventID, in: context.room, reason: reason)
+			}
+		}
+	}
+}
