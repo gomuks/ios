@@ -7,6 +7,7 @@ struct UserActionsSection: View {
 
 	@Environment(Session.self) private var session
 	@State private var pendingAction: Client.MembershipAction?
+	@State private var isCreatingDM = false
 	@State private var isConfirmingRedaction = false
 	@State private var isEditingPowerLevel = false
 	@State private var remainingRedactions = 0
@@ -19,7 +20,7 @@ struct UserActionsSection: View {
 	var body: some View {
 		Section("Actions") {
 			if !isSelf, room?.meta.dmUserID != userID {
-				Button("Message", systemImage: "bubble.left") { openDM() }
+				dmButton
 			}
 			if let room {
 				moderation(room)
@@ -161,11 +162,19 @@ struct UserActionsSection: View {
 		}
 	}
 
-	private func openDM() {
-		if let existing = client.existingDM(with: userID) {
-			session.openRoom(existing.roomID)
+	@ViewBuilder
+	private var dmButton: some View {
+		if let existingRoomID = client.existingDM(with: userID) {
+			Button("Go to DM", systemImage: "bubble.left") { session.openRoom(existingRoomID) }
 		} else {
-			session.perform { session.openRoom(try await client.createDM(with: userID)) }
+			Button(isCreatingDM ? "Creating DM…" : "Create DM", systemImage: "plus.bubble") {
+				isCreatingDM = true
+				session.perform {
+					defer { isCreatingDM = false }
+					session.openRoom(try await client.createDM(with: userID))
+				}
+			}
+			.disabled(isCreatingDM)
 		}
 	}
 }

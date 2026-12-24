@@ -798,8 +798,10 @@ public final class Client {
 		try await setAccountData(type, content.setting("ignored_users", users))
 	}
 
-	public func existingDM(with userID: String) -> RoomStore? {
-		store.rooms.values.filter { $0.meta.dmUserID == userID }.max { $0.meta.sortingTimestamp < $1.meta.sortingTimestamp }
+	/// The ID of the most recently active direct chat with the user.
+	public func existingDM(with userID: String) -> String? {
+		store.roomList.filter { $0.dmUserID == userID && !$0.isInvite }
+			.max { $0.sortingTimestamp < $1.sortingTimestamp }?.roomID
 	}
 
 	/// Creates a new direct chat, which is encrypted if the other user has any devices that support it.
