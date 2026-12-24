@@ -26,25 +26,50 @@ struct EventRow: View {
 			}
 			Group {
 				if item.kind.isSmall {
-					SmallEventView(item: item, room: room)
+					ReceiptLayout {
+						SmallEventView(item: item, room: room)
+						receipts
+					}
+					.padding(.vertical, 1)
 				} else if item.isCompactThreadMessage {
-					CompactThreadMessage(event: event, room: room)
+					ReceiptLayout {
+						CompactThreadMessage(event: event, room: room)
+						receipts
+					}
 				} else {
-					message
+					message.padding(.vertical, 4)
 				}
 			}
 			.padding(.horizontal, 6)
 			.background(highlight, in: .rect(cornerRadius: 10))
 			.padding(.horizontal, -6)
-			if showsReceipts, session.preferences.bool(.displayReadReceipts, roomID: room.roomID) {
-				ReceiptList(eventIDs: item.receiptEventIDs, room: room)
-			}
+			.padding(.top, item.showsSender && !item.kind.isSmall ? 8 : 0)
 		}
-		.padding(.top, item.showsSender && !item.kind.isSmall ? 8 : 3)
 		.labelStyle(InlineLabelStyle())
 		.task(id: event.sender) { session.client.requestMember(event.sender, in: room) }
 		.accessibilityElement(children: .contain)
+		.accessibilityLabel("\(senderName), \(event.date.timeDescription)")
 		.accessibilityIdentifier("event")
+	}
+
+	private var senderName: String {
+		PerMessageProfile(event)?.displayName ?? room.displayName(event.sender)
+	}
+
+	private var displaysReceipts: Bool {
+		showsReceipts && session.preferences.bool(.displayReadReceipts, roomID: room.roomID)
+	}
+
+	@ViewBuilder
+	private var receipts: some View {
+		if displaysReceipts {
+			ReceiptList(eventIDs: item.receiptEventIDs, room: room)
+		}
+	}
+
+	private var showsSendStatus: Bool {
+		event.sender == session.client.userID && event.transactionID != nil
+			&& !(displaysReceipts && room.receipts(for: item.receiptEventIDs).contains { $0.userID != event.sender })
 	}
 
 	private var highlight: Color {
@@ -67,41 +92,47 @@ struct EventRow: View {
 			} else {
 				Color.clear.frame(width: 36, height: 1)
 			}
-			VStack(alignment: .leading, spacing: 3) {
-				if let replyID, isSmallReply {
-					ReplyPreview(eventID: replyID, context: context, isCompact: true)
-				}
-				if item.showsSender {
-					SenderLine(event: event, room: room)
-				}
-				if let replyID, !isSmallReply {
-					ReplyPreview(eventID: replyID, context: context)
-				}
-				EventBody(item: item, room: room)
-				if !item.isRedacted {
-					MessageButtonList(event: event, context: context)
-					URLPreviewList(event: event, room: room)
-				}
-				if let error = event.realSendError {
-					Label(error, systemImage: "exclamationmark.triangle.fill")
-						.font(.caption)
-						.foregroundStyle(.red)
-				}
-				if let editedAt = event.lastEditTimestamp {
-					Button("edited at \(Date(timeIntervalSince1970: Double(editedAt) / 1000).timeDescription)") {
-						session.panel = .editHistory(roomID: room.roomID, event.rowID)
-					}
-					.buttonStyle(.plain)
-					.font(.caption2)
-					.foregroundStyle(.secondary)
-				}
-				if !event.reactions.isEmpty, !item.isRedacted {
-					ReactionList(event: event, room: room)
-				}
+			ReceiptLayout {
+				messageContent
+				receipts
 			}
-			.frame(maxWidth: .infinity, alignment: .leading)
-			if event.sender == session.client.userID, event.transactionID != nil {
+			if showsSendStatus {
 				SendStatus(event: event)
+			}
+		}
+	}
+
+	private var messageContent: some View {
+		VStack(alignment: .leading, spacing: 4) {
+			if let replyID, isSmallReply {
+				ReplyPreview(eventID: replyID, context: context, isCompact: true)
+			}
+			if item.showsSender {
+				SenderLine(event: event, room: room)
+			}
+			if let replyID, !isSmallReply {
+				ReplyPreview(eventID: replyID, context: context)
+			}
+			EventBody(item: item, room: room)
+			if !item.isRedacted {
+				MessageButtonList(event: event, context: context)
+				URLPreviewList(event: event, room: room)
+			}
+			if let error = event.realSendError {
+				Label(error, systemImage: "exclamationmark.triangle.fill")
+					.font(.caption)
+					.foregroundStyle(.red)
+			}
+			if let editedAt = event.lastEditTimestamp {
+				Button("edited at \(Date(timeIntervalSince1970: Double(editedAt) / 1000).timeDescription)") {
+					session.panel = .editHistory(roomID: room.roomID, event.rowID)
+				}
+				.expandedButton(margin: 8)
+				.font(.caption2)
+				.foregroundStyle(.secondary)
+			}
+			if !event.reactions.isEmpty, !item.isRedacted {
+				ReactionList(event: event, room: room)
 			}
 		}
 	}
@@ -244,10 +275,10 @@ private struct CompactThreadMessage: View {
 			}
 			.font(.footnote)
 			.frame(maxWidth: .infinity, alignment: .leading)
+			.padding(.vertical, 5)
 			.contentShape(.rect)
 		}
 		.buttonStyle(.plain)
-		.padding(.vertical, 2)
 	}
 }
 

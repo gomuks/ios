@@ -42,13 +42,19 @@ struct URLPreviewView: View {
 			VStack(alignment: .leading, spacing: 4) {
 				if let link, let url = URL(string: link) {
 					Link(destination: url) {
-						Text(title ?? link).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
+						VStack(alignment: .leading, spacing: 4) {
+							Text(title ?? link).font(.subheadline.weight(.semibold)).lineLimit(2)
+							description
+						}
+						.multilineTextAlignment(.leading)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.contentShape(.rect)
 					}
-				} else if let title {
-					Text(title).font(.subheadline.weight(.semibold)).lineLimit(2)
-				}
-				if let description = preview["og:description"]?.nonEmptyString {
-					Text(description).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+				} else {
+					if let title {
+						Text(title).font(.subheadline.weight(.semibold)).lineLimit(2)
+					}
+					description
 				}
 				if let image {
 					imageView(image)
@@ -58,6 +64,13 @@ struct URLPreviewView: View {
 			.padding(10)
 			.frame(maxWidth: 340, alignment: .leading)
 			.background(.fill.quaternary, in: .rect(cornerRadius: 12))
+		}
+	}
+
+	@ViewBuilder
+	private var description: some View {
+		if let description = preview["og:description"]?.nonEmptyString {
+			Text(description).font(.footnote).foregroundStyle(Color.secondary).lineLimit(3)
 		}
 	}
 

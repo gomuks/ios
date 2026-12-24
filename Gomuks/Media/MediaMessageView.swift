@@ -141,8 +141,11 @@ struct VisualMediaView: View {
 				if let duration = media.duration, !media.isGIF {
 					Text(duration.durationDescription)
 						.font(.caption.monospacedDigit())
+						.padding(.horizontal, 8)
+						.padding(.vertical, 2)
+						.background(.regularMaterial, in: .capsule)
 						.fixedSize()
-						.offset(y: 22)
+						.offset(y: 28)
 				}
 			}
 		}

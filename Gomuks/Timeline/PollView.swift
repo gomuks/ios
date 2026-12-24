@@ -39,15 +39,17 @@ struct PollView: View {
 				Text(status(poll, results, hasPermission: hasPermission))
 				Spacer()
 				if error != nil {
-					Button("Retry") { Task { await load() } }
+					Button("Retry") { Task { await load() } }.expandedButton(margin: 10).foregroundStyle(.tint)
 				} else if isOpen, !event.isLocalEcho,
 					PollResults.canClose(client.userID, startedBy: event.sender, powerLevels: powerLevels) {
-					Button("Close poll") { isConfirmingClose = true }.disabled(isClosing)
+					Button("Close poll") { isConfirmingClose = true }
+						.expandedButton(margin: 10)
+						.foregroundStyle(.tint)
+						.disabled(isClosing)
 				}
 			}
 			.font(.caption)
 			.foregroundStyle(.secondary)
-			.buttonStyle(.borderless)
 		}
 		.padding(12)
 		.frame(maxWidth: 420)

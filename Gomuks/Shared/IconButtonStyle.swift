@@ -17,6 +17,24 @@ struct IconButtonStyle: ButtonStyle {
 	}
 }
 
+private struct ExpandedButtonStyle: ButtonStyle {
+	let margin: Double
+
+	func makeBody(configuration: Configuration) -> some View {
+		configuration.label
+			.padding(margin)
+			.contentShape(.rect)
+			.opacity(configuration.isPressed ? 0.5 : 1)
+	}
+}
+
+extension View {
+	/// Makes a small button easier to tap without affecting the layout.
+	func expandedButton(margin: Double) -> some View {
+		buttonStyle(ExpandedButtonStyle(margin: margin)).padding(-margin)
+	}
+}
+
 extension ButtonStyle where Self == IconButtonStyle {
 	static func icon(width: Double, height: Double) -> Self {
 		Self(width: width, height: height)

@@ -51,9 +51,11 @@ private struct ReactionButton: View {
 		.background(isOwn ? AnyShapeStyle(.tint.opacity(0.15)) : AnyShapeStyle(.fill.tertiary), in: .capsule)
 		.overlay { Capsule().strokeBorder(isOwn ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear)) }
 		.opacity(isLoading ? 0.5 : 1)
-		.contentShape(.capsule)
+		.padding(.vertical, 6)
+		.contentShape(.rect)
 		.onTapGesture(perform: toggle)
 		.onLongPressGesture(perform: loadSenders)
+		.padding(.vertical, -6)
 		.popover(isPresented: Binding { senders != nil } set: { if !$0 { senders = nil } }) {
 			Text("\(humanJoin(senders ?? [])) reacted with \(reaction.hasPrefix("mxc://") ? "a custom emoji" : reaction)")
 				.font(.footnote)

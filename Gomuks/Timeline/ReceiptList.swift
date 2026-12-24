@@ -7,6 +7,7 @@ struct ReceiptList: View {
 
 	@Environment(Client.self) private var client
 	@State private var isExpanded = false
+	@ScaledMetric(relativeTo: .body) private var avatarSize = 16.0
 
 	private static let maxAvatars = 5
 
@@ -18,7 +19,7 @@ struct ReceiptList: View {
 			} label: {
 				HStack(spacing: -4) {
 					ForEach(receipts.suffix(Self.maxAvatars), id: \.userID) { receipt in
-						AvatarView(userID: receipt.userID, profile: room.member(receipt.userID), size: 16)
+						AvatarView(userID: receipt.userID, profile: room.member(receipt.userID), size: avatarSize)
 							.overlay { Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1) }
 					}
 					if receipts.count > Self.maxAvatars {
@@ -28,10 +29,8 @@ struct ReceiptList: View {
 							.padding(.leading, 8)
 					}
 				}
-				.frame(maxWidth: .infinity, alignment: .trailing)
-				.contentShape(.rect)
 			}
-			.buttonStyle(.plain)
+			.expandedButton(margin: 10)
 			.accessibilityLabel("Read by \(humanJoin(receipts.map { room.displayName($0.userID) }))")
 			.task(id: receipts.map(\.userID)) {
 				receipts.suffix(Self.maxAvatars).forEach { client.requestMember($0.userID, in: room) }
@@ -39,6 +38,54 @@ struct ReceiptList: View {
 			.popover(isPresented: $isExpanded) {
 				ReceiptDetails(receipts: receipts, room: room)
 			}
+		}
+	}
+}
+
+/// Places receipts next to the end of a message, or below it if the message is too wide.
+struct ReceiptLayout: Layout {
+	private static let horizontalSpacing = 12.0, verticalSpacing = 2.0
+	/// Centers the receipts on the last line of text.
+	private static let bottomInset = 3.0
+
+	private struct Arrangement {
+		let content: CGSize
+		var receipts = CGSize.zero
+		var isBeside = true
+	}
+
+	private func arrange(_ subviews: Subviews, width: CGFloat?) -> Arrangement {
+		guard let content = subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: nil)) else {
+			return Arrangement(content: .zero)
+		}
+		guard subviews.count > 1 else {
+			return Arrangement(content: content)
+		}
+		let receipts = subviews[1].sizeThatFits(.unspecified)
+		return Arrangement(
+			content: content, receipts: receipts,
+			isBeside: content.width + Self.horizontalSpacing + receipts.width <= width ?? .infinity
+		)
+	}
+
+	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+		let arrangement = arrange(subviews, width: proposal.width)
+		let height = arrangement.isBeside
+			? arrangement.content.height
+			: arrangement.content.height + Self.verticalSpacing + arrangement.receipts.height
+		return CGSize(width: proposal.replacingUnspecifiedDimensions(by: arrangement.content).width, height: height)
+	}
+
+	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+		let arrangement = arrange(subviews, width: bounds.width)
+		subviews.first?.place(
+			at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: arrangement.content.height)
+		)
+		if subviews.count > 1 {
+			subviews[1].place(
+				at: CGPoint(x: bounds.maxX, y: bounds.maxY - (arrangement.isBeside ? Self.bottomInset : 0)),
+				anchor: .bottomTrailing, proposal: .unspecified
+			)
 		}
 	}
 }
