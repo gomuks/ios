@@ -30,8 +30,9 @@ public struct MediaContent: Sendable, Hashable {
 	public let waveform: [Double]
 	/// GIFs converted to videos by bridges and other clients.
 	public let isGIF: Bool
-	/// The reason for hiding the media until tapped, or nil if there's no content warning.
-	public let contentWarning: String?
+	/// Whether the sender wants the media to be hidden until tapped.
+	public let isSpoiler: Bool
+	public let spoilerReason: String?
 
 	public init?(_ content: JSONValue, isSticker: Bool = false) {
 		switch content["msgtype"]?.string ?? content["itemtype"]?.string {
@@ -67,11 +68,12 @@ public struct MediaContent: Sendable, Hashable {
 		isGIF = kind == .video && (info?["fi.mau.gif"]?.bool ?? false
 			|| (info?["fi.mau.hide_controls"]?.bool ?? false && info?["fi.mau.loop"]?.bool ?? false))
 		if content["page.codeberg.everypizza.msc4193.spoiler"]?.bool ?? false {
-			contentWarning = content["page.codeberg.everypizza.msc4193.spoiler.reason"]?.nonEmptyString ?? "Show spoiler"
+			isSpoiler = true
+			spoilerReason = content["page.codeberg.everypizza.msc4193.spoiler.reason"]?.nonEmptyString
 		} else {
-			contentWarning = content["town.robin.msc3725.content_warning"].map {
-				$0["description"]?.nonEmptyString ?? "Show media"
-			}
+			let warning = content["town.robin.msc3725.content_warning"]
+			isSpoiler = warning != nil
+			spoilerReason = warning?["description"]?.nonEmptyString
 		}
 	}
 

@@ -19,21 +19,31 @@ struct InlineText: View {
 		} : []
 	}
 
-	private var needsRenderer: Bool {
+	private var hasHiddenSpoilers: Bool {
 		content.contains { inline in
-			guard case .text(_, let style) = inline else {
-				return false
+			switch inline {
+			case .text(_, let style), .image(_, let style): isHidden(style)
 			}
-			return style.isPill || style.spoiler.map { !options.revealedSpoilers.contains($0) } ?? false
+		}
+	}
+
+	private var hasPills: Bool {
+		content.contains { inline in
+			if case .text(_, let style) = inline { style.isPill } else { false }
 		}
 	}
 
 	var body: some View {
 		Group {
-			if needsRenderer {
+			if hasPills || hasHiddenSpoilers {
 				text.textRenderer(DecoratedTextRenderer())
 			} else {
 				text
+			}
+		}
+		.overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+			if hasHiddenSpoilers {
+				SpoilerOverlay(layouts: layouts).transition(.opacity)
 			}
 		}
 		.fixedSize(horizontal: false, vertical: true)
@@ -141,21 +151,62 @@ private struct PillAttribute: TextAttribute {
 
 private struct SpoilerAttribute: TextAttribute {}
 
-/// Draws backgrounds for mentions and covers up spoilers.
+private struct SpoilerOverlay: View {
+	let layouts: Text.LayoutKey.Value
+
+	var body: some View {
+		GeometryReader { geometry in
+			ForEach(Array(bounds(in: geometry).enumerated()), id: \.offset) { _, rect in
+				SpoilerEffect(style: .text)
+					.frame(width: rect.width, height: rect.height)
+					.offset(x: rect.minX, y: rect.minY)
+			}
+		}
+		.allowsHitTesting(false)
+		.accessibilityHidden(true)
+	}
+
+	private func bounds(in geometry: GeometryProxy) -> [CGRect] {
+		layouts.flatMap { anchored in
+			let origin = geometry[anchored.origin]
+			return anchored.layout.flatMap(\.spoilerBounds).map { $0.offsetBy(dx: origin.x, dy: origin.y) }
+		}
+	}
+}
+
+extension Text.Layout.Line {
+	/// The areas covered by spoilers, with adjacent runs merged into one.
+	fileprivate var spoilerBounds: [CGRect] {
+		var bounds: [CGRect] = []
+		var continuesPrevious = false
+		for run in self {
+			let isSpoiler = run[SpoilerAttribute.self] != nil
+			if isSpoiler {
+				let rect = run.typographicBounds.rect
+				if continuesPrevious, let last = bounds.popLast() {
+					bounds.append(last.union(rect))
+				} else {
+					bounds.append(rect)
+				}
+			}
+			continuesPrevious = isSpoiler
+		}
+		return bounds
+	}
+}
+
+/// Draws backgrounds for mentions and leaves out hidden spoilers.
 private struct DecoratedTextRenderer: TextRenderer {
 	var displayPadding: EdgeInsets { EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4) }
 
 	func draw(layout: Text.Layout, in context: inout GraphicsContext) {
 		for line in layout {
 			for run in line {
-				let bounds = run.typographicBounds.rect
-				if run[SpoilerAttribute.self] != nil {
-					context.fill(
-						Path(roundedRect: bounds.insetBy(dx: -0.5, dy: 1), cornerRadius: 4), with: .color(.secondary)
-					)
+				guard run[SpoilerAttribute.self] == nil else {
 					continue
 				}
 				if let pill = run[PillAttribute.self] {
+					let bounds = run.typographicBounds.rect
 					context.fill(
 						Path(roundedRect: bounds.insetBy(dx: -2, dy: 0), cornerRadius: bounds.height / 2),
 						with: .color(pill.color)

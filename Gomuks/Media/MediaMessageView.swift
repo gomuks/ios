@@ -33,7 +33,7 @@ struct VisualMediaView: View {
 	}
 
 	private var isHidden: Bool {
-		!isRevealed && (media.contentWarning != nil || !session.preferences.bool(.showMediaPreviews, roomID: roomID))
+		!isRevealed && (media.isSpoiler || !session.preferences.bool(.showMediaPreviews, roomID: roomID))
 	}
 
 	private var size: CGSize {
@@ -72,19 +72,31 @@ struct VisualMediaView: View {
 		.buttonStyle(.plain)
 		.disabled(media.uri == nil)
 		.accessibilityLabel(media.filename)
+		.accessibilityValue(isHidden && media.isSpoiler ? "Hidden spoiler" : "")
 		.fullScreenCover(item: $video) { FullScreenVideo(media: media, url: $0.url) }
 	}
 
+	@ViewBuilder
 	private var hiddenOverlay: some View {
-		let icon = media.contentWarning == nil ? "eye" : "eye.slash"
-		return Group {
+		if media.isSpoiler {
+			Color.black.opacity(0.3)
+			SpoilerEffect(style: .media)
+			if let reason = media.spoilerReason {
+				hiddenLabel(reason, icon: "eye.slash")
+			}
+		} else {
+			hiddenLabel("Show \(media.kind == .video ? "video" : "image")", icon: "eye")
+		}
+	}
+
+	private func hiddenLabel(_ title: String, icon: String) -> some View {
+		Group {
 			if size.width > 160 {
-				Label(media.contentWarning ?? "Show \(media.kind == .video ? "video" : "image")", systemImage: icon)
+				Label(title, systemImage: icon).lineLimit(2)
 			} else {
 				Image(systemName: icon)
 			}
 		}
-		.fixedSize()
 		.font(.subheadline.weight(.medium))
 		.padding(.horizontal, 14)
 		.padding(.vertical, 8)
