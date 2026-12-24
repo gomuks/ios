@@ -139,15 +139,54 @@ final class Session {
 		guard let uri = MatrixURI(url) else {
 			return false
 		}
-		if uri.identifier.hasPrefix("@") {
-			panel = .user(uri.identifier, roomID: roomID)
-		} else if let joined = store.roomID(for: uri.identifier) {
-			openRoom(joined, eventID: uri.eventID)
+		open(uri.identifier, eventID: uri.eventID, via: uri.via, from: roomID)
+		return true
+	}
+
+	private func open(_ identifier: String, eventID: String? = nil, via: [String], from roomID: String?) {
+		if identifier.hasPrefix("@") {
+			panel = .user(identifier, roomID: roomID)
+		} else if let joined = store.roomID(for: identifier) {
+			openRoom(joined, eventID: eventID)
 		} else {
-			panel = .roomPreview(uri.identifier, via: uri.via)
+			panel = .roomPreview(identifier, via: via)
+		}
+	}
+
+	// MARK: Commands
+
+	/// Commands that need an interface which hasn't been implemented.
+	static let unsupportedCommands: Set<String> = ["upgraderoom"]
+
+	/// Handles commands that open something in the app. Returns false if the command should be sent to the backend.
+	func runLocally(_ invocation: CommandInvocation, in context: RoomContext) async throws -> Bool {
+		guard invocation.command.isInternal else {
+			return false
+		}
+		switch invocation.command.name {
+		case "join":
+			let reference = invocation.arguments["room_reference"]?.string ?? ""
+			if let url = URL(string: reference), open(url, from: context.room.roomID) {
+				return true
+			} else if reference.hasPrefix("$") {
+				try await context.jump(to: reference)
+			} else if let sigil = reference.first, "#!@".contains(sigil) {
+				open(reference, via: invocation.arguments["via"]?.stringArray ?? [], from: context.room.roomID)
+			} else {
+				throw InvalidReferenceError(reference: reference)
+			}
+		case "devtools":
+			panel = .roomState(context.room.roomID)
+		default:
+			return false
 		}
 		return true
 	}
+}
+
+private struct InvalidReferenceError: LocalizedError {
+	let reference: String
+	var errorDescription: String? { "“\(reference)” isn't a valid room, user or message." }
 }
 
 extension StateStore {

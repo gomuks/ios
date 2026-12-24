@@ -1,7 +1,7 @@
 import GomuksKit
 import SwiftUI
 
-/// Suggests users and emoji based on the last word in the composer.
+/// Suggests commands, or users and emoji based on the last word in the composer.
 struct ComposerSuggestions: View {
 	let context: RoomContext
 	@Environment(Session.self) private var session
@@ -41,7 +41,27 @@ struct ComposerSuggestions: View {
 		}
 	}
 
+	private var commands: [BotCommand] {
+		guard context.editing == nil, context.draft.hasPrefix("/"), !context.draft.hasPrefix("//") else {
+			return []
+		}
+		let query = String(context.draft.dropFirst())
+		return context.commands.filter { $0.matches(query) }
+	}
+
 	var body: some View {
+		let commands = commands
+		if !commands.isEmpty {
+			CommandList(commands: commands, room: context.room, onSelect: select)
+		} else if context.editing == nil, let invocation = context.command, !invocation.command.parameters.isEmpty {
+			Button {
+				context.commandForm = .init(invocation: invocation)
+			} label: {
+				Label("Edit arguments", systemImage: "slider.horizontal.3").font(.subheadline)
+			}
+			.buttonStyle(.glass)
+			.frame(maxWidth: .infinity, alignment: .leading)
+		}
 		let suggestions = suggestions
 		if !suggestions.isEmpty {
 			ScrollView(.horizontal) {
@@ -79,16 +99,73 @@ struct ComposerSuggestions: View {
 		.font(.subheadline)
 	}
 
+	private func select(_ command: BotCommand) {
+		if command.isPrefix {
+			context.draft = "/\(command.name) "
+		} else if command.parameters.isEmpty {
+			context.draft = "/\(command.name)\(command.isInternal ? "" : command.source)"
+		} else {
+			context.draft = "/\(command.name)\(command.isInternal ? "" : command.source) "
+			context.commandForm = .init(invocation: CommandInvocation(command))
+		}
+	}
+
 	private func select(_ suggestion: Suggestion) {
 		var draft = context.draft
 		draft.removeLast(lastWord.count)
 		switch suggestion {
 		case .user(let member):
-			draft += MatrixMarkdown.mention(member.userID, name: member.displayName)
+			draft += context.command == nil
+				? MatrixMarkdown.mention(member.userID, name: member.displayName) : "\(member.userID) "
 		case .emoji(let emoji):
 			draft += emoji.customURI == nil ? emoji.key : MatrixMarkdown.customEmoji(emoji.name, url: emoji.key)
 			draft += " "
 		}
 		context.draft = draft
+	}
+}
+
+private struct CommandList: View {
+	let commands: [BotCommand]
+	let room: RoomStore
+	let onSelect: (BotCommand) -> Void
+
+	var body: some View {
+		ScrollView {
+			LazyVStack(alignment: .leading, spacing: 0) {
+				ForEach(commands) { command in
+					Button { onSelect(command) } label: { label(command) }
+						.buttonStyle(.plain)
+				}
+			}
+			.padding(.vertical, 6)
+		}
+		.scrollBounceBehavior(.basedOnSize)
+		.frame(maxHeight: 220)
+		.fixedSize(horizontal: false, vertical: true)
+		.glassEffect(in: .rect(cornerRadius: 22))
+	}
+
+	private func label(_ command: BotCommand) -> some View {
+		HStack(spacing: 10) {
+			if !command.isInternal {
+				AvatarView(userID: command.source, profile: room.member(command.source), size: 24)
+			}
+			VStack(alignment: .leading, spacing: 1) {
+				Text("""
+					/\(Text(command.name).bold()) \(Text(command.parameters.filter { !$0.isOptional }.map { "{\($0.key)}" }
+						.joined(separator: " ")).foregroundStyle(.secondary))
+					""")
+					.font(.subheadline.monospaced())
+				if !command.description.isEmpty {
+					Text(command.description).font(.caption).foregroundStyle(.secondary)
+				}
+			}
+			.lineLimit(1)
+		}
+		.padding(.horizontal, 16)
+		.padding(.vertical, 6)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.contentShape(.rect)
 	}
 }

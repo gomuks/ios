@@ -124,7 +124,11 @@ actor MediaLoader {
 
 	@concurrent
 	private static func decode(_ file: URL, maxPixelSize: Double) async throws -> LoadedImage {
-		let data = try Data(contentsOf: file, options: .mappedIfSafe)
+		try await decode(try Data(contentsOf: file, options: .mappedIfSafe), maxPixelSize: maxPixelSize)
+	}
+
+	@concurrent
+	static func decode(_ data: Data, maxPixelSize: Double) async throws -> LoadedImage {
 		guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
 			throw UnsupportedImageError()
 		}

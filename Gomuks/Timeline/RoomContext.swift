@@ -15,6 +15,18 @@ final class RoomContext {
 		var id: EventRowID { event.rowID }
 	}
 
+	struct CommandForm: Identifiable {
+		let id = UUID()
+		let invocation: CommandInvocation
+	}
+
+	struct ButtonPress: Identifiable {
+		let id = UUID()
+		let button: MessageButton
+		let command: BotCommand
+		let event: Event
+	}
+
 	let room: RoomStore
 	let client: Client
 	let threadRoot: String?
@@ -28,6 +40,10 @@ final class RoomContext {
 	let previews = PreviewDrafts()
 	var reactionTarget: Event?
 	var reasonPrompt: ReasonPrompt?
+	var commandForm: CommandForm?
+	var buttonPress: ButtonPress?
+	/// Text from a button that's copied after confirming.
+	var textToCopy: String?
 	var wantsFocus = false
 	/// The thread event that new messages should have as their fallback reply target.
 	@ObservationIgnored var lastThreadEvent: String?
@@ -65,6 +81,20 @@ final class RoomContext {
 		for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(draftPrefix) {
 			UserDefaults.standard.removeObject(forKey: key)
 		}
+	}
+
+	// MARK: Commands
+
+	var commands: [BotCommand] {
+		client.store.commands.filter { !Session.unsupportedCommands.contains($0.name) } + BotCommand.prefixes + room.botCommands
+	}
+
+	/// The command in the current draft, if there is one.
+	var command: CommandInvocation? {
+		guard draft.hasPrefix("/"), !draft.hasPrefix("//") else {
+			return nil
+		}
+		return CommandInvocation(parsing: draft.trimmingCharacters(in: .whitespacesAndNewlines), commands: commands)
 	}
 
 	// MARK: Composer

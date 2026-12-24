@@ -52,7 +52,7 @@ struct RemoteImage<Placeholder: View>: View {
 }
 
 /// Plays GIF, APNG and WebP animations while visible.
-private struct AnimatedImage: UIViewRepresentable {
+struct AnimatedImage: UIViewRepresentable {
 	let data: Data
 	let firstFrame: UIImage
 	let contentMode: ContentMode

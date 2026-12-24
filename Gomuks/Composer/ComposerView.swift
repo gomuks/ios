@@ -7,12 +7,15 @@ struct ComposerView: View {
 	@Bindable var context: RoomContext
 
 	@Environment(Session.self) private var session
-	@FocusState private var isFocused: Bool
+	@State private var isFocused = false
 	@State private var pickedPhoto: PhotosPickerItem?
 	@State private var isPickingPhoto = false
 	@State private var isPickingFile = false
 	@State private var isUsingCamera = false
 	@State private var isPickingEmoji = false
+	@State private var isPickingSticker = false
+	@State private var isPickingGIF = false
+	@State private var isPickingLocation = false
 	@State private var recorder = VoiceRecorder()
 	@State private var lastTypingSent = Date.distantPast
 
@@ -67,6 +70,35 @@ struct ComposerView: View {
 		.sheet(isPresented: $isPickingEmoji) {
 			EmojiPicker(room: room) { insert($0) }
 		}
+		.sheet(isPresented: $isPickingSticker) {
+			StickerPicker(room: room) { sticker in
+				submit { try await client.sendMessage(
+					"", in: room, baseContent: sticker.messageContent, replyTo: $0, threadRoot: context.threadRoot,
+					lastThreadEvent: context.lastThreadEvent
+				) }
+			}
+		}
+		.sheet(isPresented: $isPickingGIF) {
+			GIFPicker(room: room) { gif in
+				submit { try await client.sendMessage(
+					"", in: room, baseContent: gif.messageContent, replyTo: $0, threadRoot: context.threadRoot,
+					lastThreadEvent: context.lastThreadEvent
+				) }
+			}
+		}
+		.sheet(isPresented: $isPickingLocation) {
+			LocationPicker { location, description in
+				submit { try await client.sendLocation(
+					location, description: description, in: room, replyTo: $0, threadRoot: context.threadRoot,
+					lastThreadEvent: context.lastThreadEvent
+				) }
+			}
+		}
+		.sheet(item: $context.commandForm) { form in
+			CommandForm(invocation: form.invocation, room: room, title: "/\(form.invocation.command.name)") { invocation in
+				run(invocation)
+			}
+		}
 		.onChange(of: pickedPhoto) { _, item in importPhoto(item) }
 		.onChange(of: context.wantsFocus, initial: true) { _, wantsFocus in
 			if wantsFocus {
@@ -106,22 +138,11 @@ struct ComposerView: View {
 
 	private var inputRow: some View {
 		HStack(alignment: .bottom, spacing: 4) {
-			TextField(
-				context.attachment == nil ? room.meta.isEncrypted ? "Encrypted message" : "Message" : "Caption",
-				text: $context.draft, axis: .vertical
+			ComposerTextView(
+				text: $context.draft, isFocused: $isFocused,
+				placeholder: context.attachment == nil ? room.meta.isEncrypted ? "Encrypted message" : "Message" : "Caption",
+				onSubmit: send, onPaste: paste
 			)
-			.lineLimit(1...8)
-			.focused($isFocused)
-			.padding(.leading, 16)
-			.padding(.vertical, 11)
-			.accessibilityIdentifier("composer")
-			.onKeyPress(.return, phases: .down) { press in
-				guard press.modifiers.contains(.command) else {
-					return .ignored
-				}
-				send()
-				return .handled
-			}
 			Button("Emoji", systemImage: "face.smiling") { isPickingEmoji = true }
 				.buttonStyle(.icon(width: 34, height: 44))
 				.foregroundStyle(.secondary)
@@ -156,6 +177,9 @@ struct ComposerView: View {
 				Button("Camera", systemImage: "camera") { isUsingCamera = true }
 			}
 			Button("File", systemImage: "folder") { isPickingFile = true }
+			Button("Sticker", systemImage: "face.dashed") { isPickingSticker = true }
+			Button("GIF", systemImage: "sparkles.rectangle.stack") { isPickingGIF = true }
+			Button("Location", systemImage: "mappin.and.ellipse") { isPickingLocation = true }
 		} label: {
 			Image(systemName: "plus")
 				.font(.title3)
@@ -193,6 +217,13 @@ struct ComposerView: View {
 		let attachment = Attachment(file: file, isVoice: isVoice)
 		attachment.upload(with: client.connection, encrypt: room.meta.isEncrypted)
 		withAnimation { context.attachment = attachment }
+	}
+
+	private func paste(_ item: NSItemProvider) {
+		guard context.editing == nil, let type = item.mediaType else {
+			return
+		}
+		session.perform { attach(try await item.temporaryFile(type)) }
 	}
 
 	private func importPhoto(_ item: PhotosPickerItem?) {
@@ -235,6 +266,14 @@ struct ComposerView: View {
 			return
 		}
 		let text = context.draft
+		if context.editing == nil, let invocation = context.command {
+			if invocation.isIncomplete {
+				context.commandForm = .init(invocation: invocation)
+			} else {
+				run(invocation)
+			}
+			return
+		}
 		let replyTo = context.replyTo
 		let editing = context.editing
 		var baseContent: JSONValue?
@@ -272,6 +311,55 @@ struct ComposerView: View {
 				if context.draft.isEmpty {
 					context.draft = text
 					context.replyTo = replyTo
+				}
+				throw error
+			}
+		}
+	}
+
+	/// Sends something other than the draft, which is left in the composer.
+	private func submit(_ action: @escaping @MainActor (_ replyTo: Event?) async throws -> Void) {
+		let replyTo = context.replyTo
+		let isAtBottom = context.isAtBottom
+		withAnimation(.snappy) { context.replyTo = nil }
+		session.perform {
+			do {
+				try await action(replyTo)
+				if !isAtBottom {
+					context.scrollToBottom()
+				}
+			} catch {
+				context.replyTo = context.replyTo ?? replyTo
+				throw error
+			}
+		}
+	}
+
+	private func run(_ invocation: CommandInvocation) {
+		var content: JSONValue?
+		if case .ready(let uploaded)? = context.attachment?.state {
+			content = uploaded
+		}
+		let text = context.draft
+		withAnimation(.snappy) {
+			context.draft = ""
+			context.attachment?.discard()
+			context.attachment = nil
+			context.previews.reset()
+		}
+		stopTyping()
+		submit { replyTo in
+			do {
+				guard try await !session.runLocally(invocation, in: context) else {
+					return
+				}
+				try await client.sendCommand(
+					invocation, in: room, attachment: content, replyTo: replyTo, threadRoot: context.threadRoot,
+					lastThreadEvent: context.lastThreadEvent
+				)
+			} catch {
+				if context.draft.isEmpty {
+					context.draft = text
 				}
 				throw error
 			}

@@ -77,6 +77,37 @@ final class Attachment {
 	}
 }
 
+extension NSItemProvider {
+	/// The type of the image or video in the item, or nil if it's primarily text.
+	var mediaType: UTType? {
+		let types = registeredTypeIdentifiers.compactMap(UTType.init)
+		guard !types.contains(where: { $0.conforms(to: .plainText) }) else {
+			return nil
+		}
+		return types.first { $0.conforms(to: .gif) } ?? types.first { $0.conforms(to: .image) || $0.conforms(to: .movie) }
+	}
+
+	@MainActor
+	func temporaryFile(_ type: UTType) async throws -> URL {
+		let suggestedName = suggestedName
+		return try await withCheckedThrowingContinuation { continuation in
+			_ = loadFileRepresentation(for: type) { url, _, error in
+				continuation.resume(with: Result {
+					guard let url else {
+						throw error ?? CocoaError(.fileReadUnknown)
+					}
+					// The name of the file is random if there's no suggested name.
+					var name = suggestedName ?? (type.conforms(to: .image) ? "image" : "video")
+					if (name as NSString).pathExtension.isEmpty {
+						name += "." + (url.pathExtension.isEmpty ? type.preferredFilenameExtension ?? "" : url.pathExtension)
+					}
+					return try Attachment.temporaryCopy(of: url, named: name.replacing("/", with: "_"))
+				})
+			}
+		}
+	}
+}
+
 /// A photo or video picked from the photo library.
 struct PickedMedia: Transferable {
 	let file: URL
