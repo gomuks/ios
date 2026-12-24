@@ -1,13 +1,19 @@
 import GomuksKit
 import SwiftUI
 
+extension ImageRequest {
+	static func customEmoji(_ uri: ContentURI) -> Self {
+		ImageRequest(uri: uri, maxPixelSize: 128)
+	}
+}
+
 struct EmojiView: View {
 	let emoji: Emoji
 	let size: Double
 
 	var body: some View {
 		if let uri = emoji.customURI {
-			RemoteImage(request: ImageRequest(uri: uri, maxPixelSize: 128)) { _ in
+			RemoteImage(request: .customEmoji(uri)) { _ in
 				Circle().fill(.fill.tertiary)
 			}
 			.frame(width: size, height: size)

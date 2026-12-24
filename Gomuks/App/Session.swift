@@ -38,6 +38,8 @@ final class Session {
 	/// An event that should be scrolled to once its room is open.
 	var jumpTarget: (roomID: String, eventID: String)?
 
+	/// Images of frequently used custom emoji, as menus can't load them on demand.
+	@ObservationIgnored private(set) var reactionImages: [String: UIImage] = [:]
 	@ObservationIgnored private var pauseTask: Task<Void, Never>?
 	@ObservationIgnored private var roomContexts: [String: RoomContext] = [:]
 
@@ -86,6 +88,14 @@ final class Session {
 			} catch is CancellationError {
 			} catch {
 				errorMessage = error.localizedDescription
+			}
+		}
+	}
+
+	func loadReactionImages(_ keys: [String]) async {
+		for key in keys where reactionImages[key] == nil {
+			if let uri = ContentURI(key), let loaded = try? await media.image(.customEmoji(uri)) {
+				reactionImages[key] = loaded.image
 			}
 		}
 	}

@@ -388,6 +388,19 @@ public final class StateStore {
 		return packs
 	}
 
+	/// The most used reactions, filled up with common ones. Custom emoji are only included if they're in an available pack.
+	public func quickReactions(in room: RoomStore, count: Int) -> [Emoji] {
+		let custom = Dictionary(
+			imagePacks(in: room).flatMap(\.emojis).map { ($0.url, Emoji($0)) }, uniquingKeysWith: { first, _ in first }
+		)
+		let frequent = frequentEmoji
+		let fallbacks = ["👍️", "❤️", "😂", "🎉", "😮", "😢"].filter { !frequent.contains($0) }
+		let available = (frequent + fallbacks).lazy.compactMap { key in
+			key.hasPrefix("mxc://") ? custom[key] : Emoji(freeform: key)
+		}
+		return Array(available.prefix(count))
+	}
+
 	/// Reactions and emojis the user has sent, with the most used ones first.
 	public var frequentEmoji: [String] {
 		(accountData["io.element.recent_emoji"]?["recent_emoji"]?.array ?? [])

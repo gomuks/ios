@@ -1,3 +1,4 @@
+import AVFoundation
 import GomuksKit
 import SwiftUI
 
@@ -65,20 +66,30 @@ struct EventMenu {
 	}
 
 	private func reactionPalette() -> UIMenu {
-		var emoji = session.store.frequentEmoji.filter { !$0.hasPrefix("mxc://") }
-		for fallback in ["👍️", "❤️", "😂", "🎉", "😮", "😢"] where !emoji.contains(fallback) {
-			emoji.append(fallback)
-		}
-		var actions = emoji.prefix(5).map { emoji in
-			let isSelected = event.ownReactions[emoji]?.isEmpty == false
-			return UIAction(title: emoji, image: Self.render(emoji), state: isSelected ? .on : .off) { _ in
-				session.perform { try await client.toggleReaction(emoji, to: event, in: room) }
+		var actions = session.store.quickReactions(in: room, count: 5).map { emoji in
+			let isSelected = event.ownReactions[emoji.key]?.isEmpty == false
+			return UIAction(title: emoji.title, image: image(for: emoji), state: isSelected ? .on : .off) { _ in
+				session.perform { try await client.toggleReaction(emoji.key, shortcode: emoji.name, to: event, in: room) }
 			}
 		}
 		actions.append(UIAction(title: "More reactions", image: UIImage(systemName: "face.dashed")) { _ in
 			context.reactionTarget = event
 		})
 		return UIMenu(options: [.displayInline, .displayAsPalette], preferredElementSize: .small, children: actions)
+	}
+
+	private func image(for emoji: Emoji) -> UIImage? {
+		guard emoji.customURI != nil else {
+			return Self.render(emoji.key)
+		}
+		return session.reactionImages[emoji.key].map(Self.render) ?? UIImage(systemName: "photo")
+	}
+
+	private static func render(_ image: UIImage) -> UIImage {
+		let bounds = CGRect(x: 0, y: 0, width: 28, height: 28)
+		return UIGraphicsImageRenderer(bounds: bounds).image { _ in
+			image.draw(in: AVMakeRect(aspectRatio: image.size, insideRect: bounds))
+		}.withRenderingMode(.alwaysOriginal)
 	}
 
 	private static func render(_ emoji: String) -> UIImage {

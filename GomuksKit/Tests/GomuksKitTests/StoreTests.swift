@@ -167,6 +167,19 @@ struct StoreTests {
 		#expect(store.roomList.map(\.roomID) == ["!new"])
 	}
 
+	@Test func includesAvailableCustomEmojiInQuickReactions() throws {
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 1)]]])
+		store.setAccountDataLocally("im.ponies.user_emotes", [
+			"images": ["cat": ["url": "mxc://example.com/cat"]],
+		])
+		store.setAccountDataLocally("io.element.recent_emoji", [
+			"recent_emoji": [["🎉", 2], ["mxc://example.com/missing", 9], ["mxc://example.com/cat", 5]],
+		])
+		let reactions = store.quickReactions(in: try #require(store.room("!a")), count: 4)
+		#expect(reactions.map(\.key) == ["mxc://example.com/cat", "🎉", "👍️", "❤️"])
+		#expect(reactions.first?.name == "cat")
+	}
+
 	@Test func resolvesPreferenceLevels() {
 		#expect(preferences.bool(.sendReadReceipts, roomID: "!a"))
 		preferences.setAccount(["send_read_receipts": false])
