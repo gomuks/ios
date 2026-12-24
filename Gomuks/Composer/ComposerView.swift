@@ -46,7 +46,7 @@ struct ComposerView: View {
 	var body: some View {
 		VStack(spacing: 8) {
 			TypingIndicator(room: room)
-			if room.meta.replacementRoomID != nil || room.meta.tombstoneBody != nil {
+			if room.meta.isTombstoned {
 				TombstoneBar(room: room)
 			} else if hasPermission {
 				ComposerSuggestions(context: context)
@@ -500,18 +500,18 @@ private struct TombstoneBar: View {
 	let room: RoomStore
 	@Environment(Session.self) private var session
 
+	private var fallbackText: String {
+		room.meta.replacementRoomID == nil ? "This room has been shut down" : "This room has been replaced"
+	}
+
 	var body: some View {
 		HStack {
-			Text(room.meta.tombstoneBody ?? "This room has been replaced").font(.footnote)
+			Text(room.meta.tombstoneBody ?? fallbackText).font(.footnote)
 			Spacer()
 			if let replacement = room.meta.replacementRoomID {
 				Button("Go to new room") {
-					if session.store.room(replacement) != nil {
-						session.openRoom(replacement)
-					} else {
-						let via = room.stateEvent("m.room.tombstone").map { [MatrixID.serverName($0.sender)] } ?? []
-						session.panel = .roomPreview(replacement, via: via)
-					}
+					let via = room.stateEvent("m.room.tombstone").map { [MatrixID.serverName($0.sender)] } ?? []
+					session.open(replacement, via: via, from: room.roomID)
 				}
 				.buttonStyle(.glassProminent)
 			}

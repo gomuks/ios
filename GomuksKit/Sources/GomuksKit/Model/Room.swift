@@ -7,6 +7,7 @@ public struct RoomMeta: Sendable, Hashable {
 	public let type: String?
 	public let predecessorRoomID: String?
 	public let replacementRoomID: String?
+	public let isTombstoned: Bool
 	public let tombstoneBody: String?
 	public let name: String?
 	public let avatar: String?
@@ -33,7 +34,8 @@ public struct RoomMeta: Sendable, Hashable {
 		type = json["creation_content"]?["type"]?.nonEmptyString
 		predecessorRoomID = json["creation_content"]?["predecessor"]?["room_id"]?.nonEmptyString
 		replacementRoomID = json["tombstone"]?["replacement_room"]?.nonEmptyString
-		tombstoneBody = json["tombstone"].map { $0["body"]?.string ?? "" }
+		tombstoneBody = json["tombstone"]?["body"]?.nonEmptyString
+		isTombstoned = json["tombstone"]?.object != nil
 		name = json["name"]?.nonEmptyString
 		avatar = json["avatar"]?.nonEmptyString
 		dmUserID = json["dm_user_id"]?.nonEmptyString

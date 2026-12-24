@@ -157,7 +157,7 @@ final class Session {
 		return true
 	}
 
-	private func open(_ identifier: String, eventID: String? = nil, via: [String], from roomID: String?) {
+	func open(_ identifier: String, eventID: String? = nil, via: [String], from roomID: String?) {
 		if identifier.hasPrefix("@") {
 			panel = .user(identifier, roomID: roomID)
 		} else if let joined = store.roomID(for: identifier) {
