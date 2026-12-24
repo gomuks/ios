@@ -100,6 +100,14 @@ public actor BackendConnection {
 		return url
 	}
 
+	public nonisolated func mediaURL(_ uri: ContentURI, isEncrypted: Bool = false, isAvatar: Bool = false) -> URL {
+		var query = ["encrypted": isEncrypted ? "true" : "false"]
+		if isAvatar {
+			query["thumbnail"] = "avatar"
+		}
+		return url("media/\(uri.server)/\(uri.mediaID)", query: query)
+	}
+
 	// MARK: Authentication
 
 	/// Exchanges the current token or password for a new token.

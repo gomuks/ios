@@ -452,10 +452,9 @@ public final class Client {
 
 	public func sendMessage(
 		_ text: String, in room: RoomStore, baseContent: JSONValue? = nil, replyTo: Event? = nil,
-		editing: Event? = nil, threadRoot: String? = nil, lastThreadEvent: String? = nil, urlPreviews: [JSONValue] = [],
-		mentions mentionedUsers: Set<String> = []
+		editing: Event? = nil, threadRoot: String? = nil, lastThreadEvent: String? = nil, urlPreviews: [JSONValue] = []
 	) async throws {
-		var mentionedUsers = mentionedUsers
+		var mentionedUsers: [String] = []
 		var relation: [String: JSONValue] = [:]
 		if let editing {
 			relation = ["rel_type": "m.replace", "event_id": .string(editing.eventID)]
@@ -469,14 +468,14 @@ public final class Client {
 			if let replyTo {
 				relation["m.in_reply_to"] = ["event_id": .string(replyTo.eventID)]
 				if threadRoot != nil {
-					mentionedUsers.insert(replyTo.sender)
+					mentionedUsers.append(replyTo.sender)
 					relation["is_falling_back"] = false
 				} else if let root = replyTo.threadRoot {
 					relation["rel_type"] = "m.thread"
 					relation["event_id"] = .string(root)
 					relation["is_falling_back"] = true
 				} else {
-					mentionedUsers.insert(replyTo.sender)
+					mentionedUsers.append(replyTo.sender)
 				}
 			}
 		}
@@ -484,7 +483,7 @@ public final class Client {
 			"room_id": .string(room.roomID),
 			"text": .string(text),
 			"mentions": [
-				"user_ids": .array(mentionedUsers.sorted().map(JSONValue.string)),
+				"user_ids": .array(mentionedUsers.map(JSONValue.string)),
 				"room": .bool(text.contains("@room")),
 			],
 		]
@@ -645,6 +644,12 @@ public final class Client {
 		return response["room_id"]?.string ?? roomIDOrAlias
 	}
 
+	public func knockRoom(_ roomIDOrAlias: String, via: [String], reason: String) async throws {
+		try await request("knock_room", [
+			"room_id_or_alias": .string(roomIDOrAlias), "via": .array(via.map(JSONValue.string)), "reason": .string(reason),
+		])
+	}
+
 	public func leaveRoom(_ roomID: String) async throws {
 		try await request("leave_room", ["room_id": .string(roomID)])
 	}
@@ -792,17 +797,9 @@ public final class Client {
 
 	// MARK: Media
 
-	public nonisolated func mediaURL(_ uri: ContentURI, encrypted: Bool = false, thumbnail: Bool = false) -> URL {
-		var query = ["encrypted": encrypted ? "true" : "false"]
-		if thumbnail {
-			query["thumbnail"] = "avatar"
-		}
-		return connection.url("media/\(uri.server)/\(uri.mediaID)", query: query)
-	}
-
 	/// Media players can't use the auth cookie, so they need a short-lived token in the URL.
-	public func playableMediaURL(_ uri: ContentURI, encrypted: Bool) -> URL {
-		var url = mediaURL(uri, encrypted: encrypted)
+	public func playableMediaURL(_ uri: ContentURI, isEncrypted: Bool) -> URL {
+		var url = connection.mediaURL(uri, isEncrypted: isEncrypted)
 		if let imageAuthToken {
 			url.append(queryItems: [URLQueryItem(name: "image_auth", value: imageAuthToken)])
 		}

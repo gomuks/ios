@@ -24,6 +24,11 @@ public struct Emoji: Sendable, Hashable, Identifiable {
 		)
 	}
 
+	/// Any text can be used as a reaction, not only emoji.
+	public init(freeform text: String) {
+		self.init(key: text, title: text, name: text, searchTerms: [])
+	}
+
 	public func matches(_ searchableQuery: String) -> Bool {
 		key == searchableQuery || searchTerms.contains { $0.contains(searchableQuery) }
 	}

@@ -64,6 +64,7 @@ public struct PerMessageProfile: Sendable, Hashable {
 	public let id: String
 	public let displayName: String?
 	public let avatarURL: String?
+	public let isAvatarEncrypted: Bool
 
 	public init?(_ event: Event) {
 		guard event.type == EventType.message || event.type == EventType.sticker,
@@ -73,7 +74,9 @@ public struct PerMessageProfile: Sendable, Hashable {
 		}
 		self.id = id
 		displayName = profile["displayname"]?.nonEmptyString
-		avatarURL = profile["avatar_file"]?["url"]?.nonEmptyString ?? profile["avatar_url"]?.nonEmptyString
+		let encryptedAvatar = profile["avatar_file"]?["url"]?.nonEmptyString
+		avatarURL = encryptedAvatar ?? profile["avatar_url"]?.nonEmptyString
+		isAvatarEncrypted = encryptedAvatar != nil
 	}
 }
 
@@ -90,6 +93,13 @@ public struct TimelineItem: Sendable, Identifiable {
 	public internal(set) var receiptEventIDs: [String]
 
 	public var id: EventRowID { event.rowID }
+
+	/// Whether the item has to be rendered again if it was previously displayed as the other item.
+	public func isDisplayedLike(_ other: TimelineItem) -> Bool {
+		event.revision == other.event.revision && kind == other.kind && isRedacted == other.isRedacted
+			&& showsSender == other.showsSender && startsNewDay == other.startsNewDay
+			&& isCompactThreadMessage == other.isCompactThreadMessage && receiptEventIDs == other.receiptEventIDs
+	}
 }
 
 @MainActor
@@ -103,7 +113,7 @@ public struct TimelineBuilder {
 
 	private let room: RoomStore
 	private let options: Options
-	private let showHidden, showRedacted, showMembership, showProfileChanges, smallThreads, dateSeparators: Bool
+	private let showHidden, showRedacted, showMembership, showProfileChanges, smallThreads, smallReplies, dateSeparators: Bool
 	private let redactLevel: Int
 	private let powerLevels: PowerLevels
 
@@ -118,6 +128,7 @@ public struct TimelineBuilder {
 		showMembership = preferences.bool(.showMembershipEvents, roomID: id)
 		showProfileChanges = preferences.bool(.showProfileChanges, roomID: id)
 		smallThreads = preferences.bool(.smallThreads, roomID: id) && !options.isThread
+		smallReplies = preferences.bool(.smallReplies, roomID: id)
 		dateSeparators = preferences.bool(.showDateSeparators, roomID: id)
 		powerLevels = room.powerLevels
 		redactLevel = powerLevels.level(for: .redact)
@@ -153,6 +164,15 @@ public struct TimelineBuilder {
 		return output
 	}
 
+	/// Creates an item for showing a single event outside of the timeline.
+	public func buildStandalone(_ event: Event) -> TimelineItem {
+		let isRedacted = isRedacted(event)
+		return TimelineItem(
+			event: event, kind: BodyKind(event, isRedacted: isRedacted), isRedacted: isRedacted, showsSender: true,
+			startsNewDay: false, isCompactThreadMessage: false, receiptEventIDs: []
+		)
+	}
+
 	public func isRedacted(_ event: Event) -> Bool {
 		if event.isViewingRedacted {
 			return false
@@ -171,6 +191,9 @@ public struct TimelineBuilder {
 
 	private func isGrouped(_ event: Event, kind: BodyKind, with previous: TimelineItem?) -> Bool {
 		guard let previous, !kind.isSmall, !previous.kind.isSmall else {
+			return false
+		}
+		if smallReplies, event.replyTo != nil, !(options.isThread && event.isFallbackReply) {
 			return false
 		}
 		return previous.event.sender == event.sender

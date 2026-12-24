@@ -351,6 +351,11 @@ public final class RoomStore: Identifiable {
 		rebuildTimeline()
 	}
 
+	/// Marks the room as recently used, which keeps its history from being garbage collected.
+	public func touch() {
+		lastOpened = .now
+	}
+
 	func applyTyping(_ userIDs: [String]) {
 		if typing != userIDs {
 			typing = userIDs
