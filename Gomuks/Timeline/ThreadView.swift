@@ -33,6 +33,7 @@ struct ThreadView: View {
 				showsReceipts: false, onReachStart: loadMore
 			)
 			.ignoresSafeArea()
+			.overlay(alignment: .top) { HeaderFade(height: geometry.safeAreaInsets.top) }
 			.onChange(of: events.last?.eventID, initial: true) { _, last in
 				context.lastThreadEvent = last?.hasPrefix("$") == true ? last : nil
 			}

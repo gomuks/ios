@@ -93,18 +93,25 @@ public actor BackendConnection {
 	}
 
 	public nonisolated func url(_ path: String, query: [String: String] = [:]) -> URL {
-		var url = server.appending(path: "_gomuks").appending(path: path)
-		if !query.isEmpty {
-			url.append(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
+		let url = server.appending(path: "_gomuks").appending(path: path)
+		guard !query.isEmpty, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+			return url
 		}
-		return url
+		// URLQueryItem leaves plus signs and semicolons as-is, but the backend would misinterpret them.
+		components.percentEncodedQuery = query.sorted { $0.key < $1.key }
+			.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")" }
+			.joined(separator: "&")
+		return components.url ?? url
 	}
 
-	public nonisolated func mediaURL(_ uri: ContentURI, isEncrypted: Bool = false, isAvatar: Bool = false) -> URL {
+	public nonisolated func mediaURL(
+		_ uri: ContentURI, isEncrypted: Bool = false, isAvatar: Bool = false, authToken: String? = nil
+	) -> URL {
 		var query = ["encrypted": isEncrypted ? "true" : "false"]
 		if isAvatar {
 			query["thumbnail"] = "avatar"
 		}
+		query["image_auth"] = authToken
 		return url("media/\(uri.server)/\(uri.mediaID)", query: query)
 	}
 

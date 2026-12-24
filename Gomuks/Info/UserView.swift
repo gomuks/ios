@@ -257,7 +257,7 @@ private struct UserDevicesSection: View {
 				Label("No cross-signing keys", systemImage: "shield.slash")
 			}
 			if !info.devices.isEmpty {
-				DisclosureGroup("\(info.devices.count) devices") {
+				DisclosureGroup("^[\(info.devices.count) device](inflect: true)") {
 					ForEach(info.devices) { DeviceRow(device: $0, hasMasterKey: info.masterKey != nil) }
 				}
 			}

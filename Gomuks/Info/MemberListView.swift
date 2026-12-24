@@ -29,7 +29,7 @@ struct MemberListView: View {
 			}
 		}
 		.navigationTitle("Members")
-		.navigationSubtitle(isLoading ? "Loading…" : "\(room.members.count) members")
+		.navigationSubtitle(isLoading ? Text("Loading…") : Text("^[\(room.members.count) member](inflect: true)"))
 		.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search members")
 		.autocorrectionDisabled()
 		.textInputAutocapitalization(.never)

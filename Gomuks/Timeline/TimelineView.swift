@@ -76,12 +76,19 @@ struct TimelineView: UIViewRepresentable {
 			collectionView.backgroundColor = .clear
 			collectionView.contentInsetAdjustmentBehavior = .never
 			collectionView.scrollsToTop = false
+			// The system's blur is drawn over the entire view if the scroll view is flipped.
+			for effect in [
+				collectionView.topEdgeEffect, collectionView.bottomEdgeEffect, collectionView.leftEdgeEffect,
+				collectionView.rightEdgeEffect,
+			] {
+				effect.isHidden = true
+			}
 			collectionView.keyboardDismissMode = .interactive
 			collectionView.allowsSelection = false
 			collectionView.delegate = self
 			collectionView.accessibilityIdentifier = "timeline"
 
-			let registration = UICollectionView.CellRegistration<FlippedCell, ItemID> { [weak self] cell, _, id in
+			let registration = UICollectionView.CellRegistration<StableCell, ItemID> { [weak self] cell, _, id in
 				self?.configure(cell, id)
 			}
 			dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) { view, indexPath, id in
@@ -93,11 +100,11 @@ struct TimelineView: UIViewRepresentable {
 			return container
 		}
 
-		private func configure(_ cell: FlippedCell, _ id: ItemID) {
+		private func configure(_ cell: StableCell, _ id: ItemID) {
 			switch id {
 			case .loadingIndicator:
 				cell.contentConfiguration = UIHostingConfiguration {
-					ProgressView().frame(maxWidth: .infinity).padding()
+					ProgressView().frame(maxWidth: .infinity).padding().scaleEffect(y: -1)
 				}
 			case .event(let rowID):
 				guard let item = items[rowID] else {
@@ -107,6 +114,7 @@ struct TimelineView: UIViewRepresentable {
 					EventRow(item: item, context: context, showsReceipts: showsReceipts)
 						.environment(session)
 						.environment(session.client)
+						.scaleEffect(y: -1)
 				}
 				.margins(.vertical, 0)
 				.margins(.horizontal, 12)
@@ -290,10 +298,17 @@ struct TimelineView: UIViewRepresentable {
 		}
 	}
 
-	private final class FlippedCell: UICollectionViewListCell {
-		override func layoutSubviews() {
-			super.layoutSubviews()
-			contentView.transform = CGAffineTransform(scaleX: 1, y: -1)
+	/// SwiftUI content can be measured slightly differently on each layout pass due to pixel rounding,
+	/// which would make the collection view get stuck in a layout loop.
+	private final class StableCell: UICollectionViewListCell {
+		override func preferredLayoutAttributesFitting(
+			_ attributes: UICollectionViewLayoutAttributes
+		) -> UICollectionViewLayoutAttributes {
+			let preferred = super.preferredLayoutAttributesFitting(attributes)
+			if abs(preferred.size.height - attributes.size.height) < 1 {
+				preferred.size.height = attributes.size.height
+			}
+			return preferred
 		}
 	}
 }

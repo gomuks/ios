@@ -157,7 +157,7 @@ private struct DecoratedTextRenderer: TextRenderer {
 				}
 				if let pill = run[PillAttribute.self] {
 					context.fill(
-						Path(roundedRect: bounds.insetBy(dx: -3, dy: 0), cornerRadius: bounds.height / 2),
+						Path(roundedRect: bounds.insetBy(dx: -2, dy: 0), cornerRadius: bounds.height / 2),
 						with: .color(pill.color)
 					)
 				}

@@ -56,7 +56,7 @@ struct RoomPreviewView: View {
 				)
 				Text(name).font(.title.bold()).multilineTextAlignment(.center)
 				if let count = summary?["num_joined_members"]?.int, count > 0 {
-					Label("\(count) members", systemImage: "person.2").foregroundStyle(.secondary)
+					Label("^[\(count) member](inflect: true)", systemImage: "person.2").foregroundStyle(.secondary)
 				} else if isLoading {
 					ProgressView()
 				}

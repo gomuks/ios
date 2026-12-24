@@ -40,6 +40,7 @@ struct RoomView: View {
 				isLoading: room.hasMoreHistory, onReachStart: loadHistory
 			)
 			.ignoresSafeArea()
+			.overlay(alignment: .top) { HeaderFade(height: geometry.safeAreaInsets.top) }
 			.overlay {
 				if items.isEmpty, !room.hasMoreHistory {
 					ContentUnavailableView("No messages", systemImage: "bubble")
@@ -130,6 +131,29 @@ struct RoomView: View {
 				}
 			}
 		}
+	}
+}
+
+/// Keeps the navigation bar legible when messages are scrolled behind it.
+struct HeaderFade: View {
+	let height: Double
+
+	var body: some View {
+		Rectangle()
+			.fill(.background)
+			.mask {
+				LinearGradient(
+					stops: [
+						.init(color: .black, location: 0), .init(color: .black.opacity(0.97), location: 0.8),
+						.init(color: .clear, location: 1),
+					],
+					startPoint: .top, endPoint: .bottom
+				)
+			}
+			.frame(height: height + 16)
+			.offset(y: -height)
+			.allowsHitTesting(false)
+			.accessibilityHidden(true)
 	}
 }
 

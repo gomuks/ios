@@ -40,7 +40,8 @@ struct EventRow: View {
 				ReceiptList(eventIDs: item.receiptEventIDs, room: room)
 			}
 		}
-		.padding(.top, item.showsSender && !item.kind.isSmall ? 8 : 2)
+		.padding(.top, item.showsSender && !item.kind.isSmall ? 8 : 3)
+		.labelStyle(InlineLabelStyle())
 		.task(id: event.sender) { session.client.requestMember(event.sender, in: room) }
 		.accessibilityElement(children: .contain)
 		.accessibilityIdentifier("event")
@@ -101,6 +102,16 @@ struct EventRow: View {
 			if event.sender == session.client.userID, event.transactionID != nil {
 				SendStatus(event: event)
 			}
+		}
+	}
+}
+
+/// The default style reserves space for icons like in a settings list when used in a collection view.
+private struct InlineLabelStyle: LabelStyle {
+	func makeBody(configuration: Configuration) -> some View {
+		HStack(alignment: .firstTextBaseline, spacing: 6) {
+			configuration.icon
+			configuration.title
 		}
 	}
 }

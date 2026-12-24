@@ -799,11 +799,7 @@ public final class Client {
 
 	/// Media players can't use the auth cookie, so they need a short-lived token in the URL.
 	public func playableMediaURL(_ uri: ContentURI, isEncrypted: Bool) -> URL {
-		var url = connection.mediaURL(uri, isEncrypted: isEncrypted)
-		if let imageAuthToken {
-			url.append(queryItems: [URLQueryItem(name: "image_auth", value: imageAuthToken)])
-		}
-		return url
+		connection.mediaURL(uri, isEncrypted: isEncrypted, authToken: imageAuthToken)
 	}
 
 	public func getURLPreview(_ url: String, encrypt: Bool) async throws -> JSONValue {

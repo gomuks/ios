@@ -78,10 +78,15 @@ struct VisualMediaView: View {
 	}
 
 	private var hiddenOverlay: some View {
-		Label(
-			media.contentWarning ?? "Show \(media.kind == .video ? "video" : "image")",
-			systemImage: media.contentWarning == nil ? "eye" : "eye.slash"
-		)
+		let icon = media.contentWarning == nil ? "eye" : "eye.slash"
+		return Group {
+			if size.width > 160 {
+				Label(media.contentWarning ?? "Show \(media.kind == .video ? "video" : "image")", systemImage: icon)
+			} else {
+				Image(systemName: icon)
+			}
+		}
+		.fixedSize()
 		.font(.subheadline.weight(.medium))
 		.padding(.horizontal, 14)
 		.padding(.vertical, 8)

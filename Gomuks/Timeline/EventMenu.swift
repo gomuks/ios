@@ -69,7 +69,7 @@ struct EventMenu {
 		for fallback in ["👍️", "❤️", "😂", "🎉", "😮", "😢"] where !emoji.contains(fallback) {
 			emoji.append(fallback)
 		}
-		var actions = emoji.prefix(6).map { emoji in
+		var actions = emoji.prefix(5).map { emoji in
 			let isSelected = event.ownReactions[emoji]?.isEmpty == false
 			return UIAction(title: emoji, image: Self.render(emoji), state: isSelected ? .on : .off) { _ in
 				session.perform { try await client.toggleReaction(emoji, to: event, in: room) }
