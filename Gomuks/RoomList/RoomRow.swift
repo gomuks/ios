@@ -116,32 +116,44 @@ struct RoomActions: ViewModifier {
 
 	private var client: Client { session.client }
 
+	/// The structure must not depend on the room, as the list would have to build every row to know how many there are.
 	func body(content: Content) -> some View {
-		if let room = session.store.room(entry.roomID), !entry.isInvite {
-			content
-				.swipeActions(edge: .leading) { readButton(room).tint(.accentColor) }
-				.swipeActions(edge: .trailing) {
+		content
+			.swipeActions(edge: .leading) {
+				if let room {
+					readButton(room).tint(.accentColor)
+				}
+			}
+			.swipeActions(edge: .trailing) {
+				if let room {
 					muteButton.tint(.indigo)
 					favoriteButton(room).tint(.yellow)
 				}
-				.contextMenu {
-					readButton(room)
-					muteButton
-					favoriteButton(room)
-					lowPriorityButton(room)
-					Button("Room Info", systemImage: "info.circle") { session.panel = .room(room.roomID) }
-					Divider()
-					Button("Leave", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-						isConfirmingLeave = true
-					}
+			}
+			.contextMenu {
+				if let room {
+					menu(room)
 				}
-				.confirmationDialog("Leave \(entry.name)?", isPresented: $isConfirmingLeave, titleVisibility: .visible) {
-					Button("Leave", role: .destructive) {
-						session.perform { try await client.leaveRoom(room.roomID) }
-					}
+			}
+			.confirmationDialog("Leave \(entry.name)?", isPresented: $isConfirmingLeave, titleVisibility: .visible) {
+				Button("Leave", role: .destructive) {
+					session.perform { try await client.leaveRoom(entry.roomID) }
 				}
-		} else {
-			content
+			}
+	}
+
+	private var room: RoomStore? { entry.isInvite ? nil : session.store.room(entry.roomID) }
+
+	@ViewBuilder
+	private func menu(_ room: RoomStore) -> some View {
+		readButton(room)
+		muteButton
+		favoriteButton(room)
+		lowPriorityButton(room)
+		Button("Room Info", systemImage: "info.circle") { session.panel = .room(room.roomID) }
+		Divider()
+		Button("Leave", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+			isConfirmingLeave = true
 		}
 	}
 

@@ -45,15 +45,37 @@ private struct SpaceRow: View {
 	var body: some View {
 		let children = session.store.childSpaces(of: spaceID)
 			.filter { !ancestors.contains($0) && $0 != spaceID }
-		if children.isEmpty {
+		// A DisclosureGroup would expand instead of opening the space when tapping anywhere on the row.
+		HStack {
 			label
-		} else {
-			DisclosureGroup(isExpanded: $isExpanded) {
-				ForEach(children, id: \.self) { SpaceRow(spaceID: $0, ancestors: ancestors.union([spaceID])) }
-			} label: {
-				label
+			Spacer()
+			UnreadBadgeText(counts: session.store.unreadCounts(.space(spaceID))).text?.foregroundStyle(.secondary)
+			if !children.isEmpty {
+				expandButton
 			}
 		}
+		.tag(RoomFilter.space(spaceID))
+		.listRowInsets(.leading, 16 + Double(ancestors.count) * 24)
+		.contextMenu {
+			Button("Space Info", systemImage: "info.circle") { session.panel = .room(spaceID) }
+		}
+		if isExpanded {
+			ForEach(children, id: \.self) { SpaceRow(spaceID: $0, ancestors: ancestors.union([spaceID])) }
+		}
+	}
+
+	private var expandButton: some View {
+		Button {
+			withAnimation { isExpanded.toggle() }
+		} label: {
+			Image(systemName: "chevron.right")
+				.font(.footnote.weight(.semibold))
+				.rotationEffect(.degrees(isExpanded ? 90 : 0))
+				.frame(width: 44, height: 44)
+				.contentShape(.rect)
+		}
+		.buttonStyle(.borderless)
+		.accessibilityLabel(isExpanded ? "Hide subspaces" : "Show subspaces")
 	}
 
 	private var label: some View {
@@ -63,11 +85,6 @@ private struct SpaceRow: View {
 			if let meta = session.store.room(spaceID)?.meta {
 				AvatarView(room: meta, size: 28)
 			}
-		}
-		.badge(UnreadBadgeText(counts: session.store.unreadCounts(.space(spaceID))).text)
-		.tag(RoomFilter.space(spaceID))
-		.contextMenu {
-			Button("Space Info", systemImage: "info.circle") { session.panel = .room(spaceID) }
 		}
 	}
 }
