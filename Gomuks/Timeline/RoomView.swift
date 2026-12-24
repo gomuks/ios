@@ -34,20 +34,24 @@ struct RoomView: View {
 
 	private var timeline: some View {
 		GeometryReader { geometry in
-			let items = TimelineBuilder(room: room, preferences: client.preferences).build(room.timeline)
+			let items = TimelineBuilder(room: room, preferences: client.preferences).build(room.visibleTimeline)
 			TimelineView(
 				items: items, context: context, insets: geometry.safeAreaInsets,
-				isLoading: room.hasMoreHistory, onReachStart: loadHistory
+				isLoading: room.detached?.hasOlder ?? room.hasMoreHistory, isLive: room.detached == nil,
+				onReachStart: loadOlder, onReachEnd: loadNewer
 			)
 			.ignoresSafeArea()
 			.overlay(alignment: .top) { HeaderFade(height: geometry.safeAreaInsets.top) }
 			.overlay {
-				if items.isEmpty, !room.hasMoreHistory {
+				if context.isJumping {
+					ProgressView().padding(20).glassEffect(.regular, in: .circle)
+				} else if items.isEmpty, !room.hasMoreHistory {
 					ContentUnavailableView("No messages", systemImage: "bubble")
 				}
 			}
 			.onChange(of: ReadState(
-				newest: items.last?.id, isVisible: scenePhase == .active && context.isAtBottom,
+				newest: items.last?.id,
+				isVisible: scenePhase == .active && context.isShowingNewest && !context.isJumping,
 				isInitialized: client.isInitialized
 			), initial: true) { _, state in
 				if state.isVisible, state.isInitialized, state.newest != nil {
@@ -76,9 +80,23 @@ struct RoomView: View {
 		session.perform { try await client.loadMoreHistory(room) }
 	}
 
+	private func loadOlder() {
+		guard let detached = room.detached else {
+			loadHistory()
+			return
+		}
+		session.perform { try await client.loadOlder(detached, in: room) }
+	}
+
+	private func loadNewer() {
+		if let detached = room.detached {
+			session.perform { try await client.loadNewer(detached, in: room) }
+		}
+	}
+
 	@ViewBuilder
 	private var scrollToBottomButton: some View {
-		if !context.isAtBottom {
+		if !context.isShowingNewest {
 			Button("Scroll to bottom", systemImage: "chevron.down") { context.scrollToBottom() }
 				.labelStyle(.iconOnly)
 				.font(.body.weight(.semibold))

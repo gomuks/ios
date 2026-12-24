@@ -10,8 +10,11 @@ struct TimelineView: UIViewRepresentable {
 	let context: RoomContext
 	let insets: EdgeInsets
 	let isLoading: Bool
+	/// False if there are newer messages that haven't been loaded.
+	var isLive = true
 	var showsReceipts = true
 	let onReachStart: () -> Void
+	var onReachEnd: () -> Void = {}
 
 	@Environment(Session.self) private var session
 
@@ -26,17 +29,21 @@ struct TimelineView: UIViewRepresentable {
 	func updateUIView(_ view: UIView, context: Context) {
 		let coordinator = context.coordinator
 		coordinator.onReachStart = onReachStart
+		coordinator.onReachEnd = onReachEnd
 		coordinator.showsReceipts = showsReceipts
 		coordinator.update(insets: insets, animated: context.transaction.animation != nil)
-		coordinator.update(items: items, isLoading: isLoading)
-		coordinator.handleScrollRequest(self.context.scrollRequest, target: self.context.highlightedEvent)
+		let hasSwitched = coordinator.update(items: items, isLoading: isLoading, isLive: isLive)
+		coordinator.handleScrollRequest(
+			self.context.scrollRequest, target: self.context.highlightedEvent, animated: !hasSwitched
+		)
 	}
 
 	@MainActor
 	final class Coordinator: NSObject, UICollectionViewDelegate, UIGestureRecognizerDelegate {
 		enum ItemID: Hashable {
 			case event(EventRowID)
-			case loadingIndicator
+			case loadingOlder
+			case loadingNewer
 		}
 
 		private let session: Session
@@ -46,9 +53,11 @@ struct TimelineView: UIViewRepresentable {
 		private var dataSource: UICollectionViewDiffableDataSource<Int, ItemID>!
 		private var items: [EventRowID: TimelineItem] = [:]
 		private var insets = EdgeInsets()
+		private var isLive = true
 		private var handledScrollRequest = 0
 		private var activeSwipe: (item: TimelineItem, state: ReplySwipe)?
 		var onReachStart: () -> Void = {}
+		var onReachEnd: () -> Void = {}
 		var showsReceipts = true
 
 		private static let flipped = CGAffineTransform(scaleX: 1, y: -1)
@@ -100,7 +109,7 @@ struct TimelineView: UIViewRepresentable {
 
 		private func configure(_ cell: StableCell, _ id: ItemID) {
 			switch id {
-			case .loadingIndicator:
+			case .loadingOlder, .loadingNewer:
 				cell.contentConfiguration = UIHostingConfiguration {
 					ProgressView().frame(maxWidth: .infinity).padding().scaleEffect(y: -1)
 				}
@@ -156,31 +165,57 @@ struct TimelineView: UIViewRepresentable {
 			}
 		}
 
-		func update(items newItems: [TimelineItem], isLoading: Bool) {
+		/// Returns whether the view was switched between live and detached timelines.
+		func update(items newItems: [TimelineItem], isLoading: Bool, isLive: Bool) -> Bool {
+			let hasSwitched = isLive != self.isLive
+			self.isLive = isLive
+			if !isLive {
+				Task { loadVisibleEdges() }
+			}
 			let previous = items
 			items = Dictionary(uniqueKeysWithValues: newItems.map { ($0.id, $0) })
 			var snapshot = NSDiffableDataSourceSnapshot<Int, ItemID>()
 			snapshot.appendSections([0])
+			if !isLive {
+				snapshot.appendItems([.loadingNewer])
+			}
 			snapshot.appendItems(newItems.reversed().map { .event($0.id) })
 			if isLoading {
-				snapshot.appendItems([.loadingIndicator])
+				snapshot.appendItems([.loadingOlder])
 			}
 			let changed = newItems.filter { item in
 				previous[item.id].map { !item.isDisplayedLike($0) } ?? false
 			}
 			let current = dataSource.snapshot()
 			guard !changed.isEmpty || current.itemIdentifiers != snapshot.itemIdentifiers else {
-				return
+				return hasSwitched
 			}
 			snapshot.reconfigureItems(changed.map { .event($0.id) })
 
 			let isNewMessage = !previous.isEmpty && newItems.last.map { previous[$0.id] == nil } ?? false
-			if isAtBottom {
+			if isAtBottom, isLive, !hasSwitched {
 				dataSource.apply(snapshot, animatingDifferences: isNewMessage && collectionView.window != nil)
 			} else {
 				applyKeepingPosition(snapshot)
 			}
 			Task { redrawVisibleCells() }
+			return hasSwitched
+		}
+
+		/// Pages without any visible messages don't cause new cells to be displayed, so the delegate isn't enough.
+		private func loadVisibleEdges() {
+			for indexPath in collectionView.indexPathsForVisibleItems {
+				loadMore(near: indexPath)
+			}
+		}
+
+		private func loadMore(near indexPath: IndexPath) {
+			if indexPath.item >= items.count - 10 {
+				onReachStart()
+			}
+			if !isLive, indexPath.item < 10 {
+				onReachEnd()
+			}
 		}
 
 		/// Content added to an existing cell stays invisible until the next layout pass if the cell grew,
@@ -203,7 +238,7 @@ struct TimelineView: UIViewRepresentable {
 		private func applyKeepingPosition(_ snapshot: NSDiffableDataSourceSnapshot<Int, ItemID>) {
 			let top = collectionView.contentOffset.y + collectionView.contentInset.top
 			let anchor = collectionView.indexPathsForVisibleItems.sorted().first { indexPath in
-				(collectionView.layoutAttributesForItem(at: indexPath)?.frame.minY ?? 0) >= top
+				item(at: indexPath) != nil && (collectionView.layoutAttributesForItem(at: indexPath)?.frame.minY ?? 0) >= top
 			}
 			let anchorID = anchor.flatMap(dataSource.itemIdentifier)
 			let oldPosition = anchorID.flatMap(visiblePosition)
@@ -214,7 +249,9 @@ struct TimelineView: UIViewRepresentable {
 				guard let oldPosition, let position = anchorID.flatMap(visiblePosition), abs(position - oldPosition) >= 1 else {
 					return
 				}
-				collectionView.contentOffset.y += position - oldPosition
+				collectionView.contentOffset.y = max(
+					collectionView.contentOffset.y + position - oldPosition, -collectionView.contentInset.top
+				)
 			}
 		}
 
@@ -228,7 +265,7 @@ struct TimelineView: UIViewRepresentable {
 			collectionView.contentOffset.y <= -collectionView.contentInset.top + 40
 		}
 
-		func handleScrollRequest(_ request: Int, target: String?) {
+		func handleScrollRequest(_ request: Int, target: String?, animated: Bool) {
 			guard request != handledScrollRequest else {
 				return
 			}
@@ -245,7 +282,7 @@ struct TimelineView: UIViewRepresentable {
 				collectionView.scrollToItem(at: indexPath, at: .centeredVertically, animated: false)
 				Task { remeasureVisibleCells() }
 			} else {
-				collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.contentInset.top), animated: true)
+				collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.contentInset.top), animated: animated)
 			}
 		}
 
@@ -261,10 +298,7 @@ struct TimelineView: UIViewRepresentable {
 		func collectionView(
 			_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath
 		) {
-			if indexPath.item >= items.count - 10 {
-				let onReachStart = onReachStart
-				Task { onReachStart() }
-			}
+			Task { loadMore(near: indexPath) }
 		}
 
 		private func item(at indexPath: IndexPath) -> TimelineItem? {

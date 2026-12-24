@@ -73,6 +73,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   the bottom of the screen. Rows are flipped back inside SwiftUI. Flipping the cell's `contentView` instead causes
   layout problems, and system features like scroll edge effects and context menu previews need
   special handling.
+* Jumping to a message outside the live timeline sets `RoomStore.detached`, which `RoomView` shows in place of the live
+  timeline until pagination reaches the newest message. Don't merge the two: they may have a gap between them.
 * `StableCell` and `redrawVisibleCells` in `TimelineView` work around UIKit and SwiftUI bugs: a crash from endless
   layout passes and new content in existing cells not being drawn. Don't remove them without testing both.
 * Build backend URLs with `BackendConnection.url(_:query:)`. Go drops query parameters with an unencoded `;`, which

@@ -13,7 +13,7 @@ struct ReplyPreview: View {
 	var body: some View {
 		let event = room.event(eventID)
 		Button {
-			session.perform { try await context.jump(to: eventID) }
+			session.jump(to: eventID, from: context)
 		} label: {
 			if isCompact {
 				compact(event)

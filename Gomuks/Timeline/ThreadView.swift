@@ -37,6 +37,7 @@ struct ThreadView: View {
 			.onChange(of: events.last?.eventID, initial: true) { _, last in
 				context.lastThreadEvent = last?.hasPrefix("$") == true ? last : nil
 			}
+			.onChange(of: Set(events.map(\.eventID)), initial: true) { _, loaded in context.threadEvents = loaded }
 		}
 		.safeAreaInset(edge: .bottom, spacing: 0) { ComposerView(context: context) }
 		.navigationTitle("Thread")

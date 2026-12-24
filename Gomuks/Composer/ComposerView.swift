@@ -284,7 +284,7 @@ struct ComposerView: View {
 			baseContent = editing.content
 		}
 		let previews = offersPreviews || editing != nil ? context.previews.previews : []
-		let isAtBottom = context.isAtBottom
+		let isShowingNewest = context.isShowingNewest
 
 		withAnimation(.snappy) {
 			if editing == nil {
@@ -308,7 +308,7 @@ struct ComposerView: View {
 				if editing == nil {
 					ShareSuggestions.donate(room.meta, media: session.media)
 				}
-				if !isAtBottom, editing == nil {
+				if !isShowingNewest, editing == nil {
 					context.scrollToBottom()
 				}
 			} catch {
@@ -324,13 +324,13 @@ struct ComposerView: View {
 	/// Sends something other than the draft, which is left in the composer.
 	private func submit(_ action: @escaping @MainActor (_ replyTo: Event?) async throws -> Void) {
 		let replyTo = context.replyTo
-		let isAtBottom = context.isAtBottom
+		let isShowingNewest = context.isShowingNewest
 		withAnimation(.snappy) { context.replyTo = nil }
 		session.perform {
 			do {
 				try await action(replyTo)
 				ShareSuggestions.donate(room.meta, media: session.media)
-				if !isAtBottom {
+				if !isShowingNewest {
 					context.scrollToBottom()
 				}
 			} catch {

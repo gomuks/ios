@@ -47,13 +47,16 @@ final class RoomContext {
 	var wantsFocus = false
 	/// The thread event that new messages should have as their fallback reply target.
 	@ObservationIgnored var lastThreadEvent: String?
+	@ObservationIgnored var threadEvents: Set<String> = []
 
 	var isAtBottom = true
+	private(set) var isJumping = false
 	private(set) var highlightedEvent: String?
 	/// Incremented to make the timeline scroll to the highlighted event, or the bottom if there isn't one.
 	private(set) var scrollRequest = 0
 
 	@ObservationIgnored private var draftBeforeEditing = ""
+	@ObservationIgnored private var jumpID = 0
 	@ObservationIgnored private var highlightTask: Task<Void, Never>?
 
 	private static let draftPrefix = "draft-"
@@ -135,25 +138,43 @@ final class RoomContext {
 
 	// MARK: Scrolling
 
+	/// Whether the newest messages are on the screen.
+	var isShowingNewest: Bool {
+		isAtBottom && (threadRoot != nil || room.detached == nil)
+	}
+
 	func scrollToBottom() {
+		jumpID += 1
+		isJumping = false
+		if threadRoot == nil {
+			room.detached = nil
+		}
 		highlightedEvent = nil
 		scrollRequest += 1
 	}
 
-	/// Scrolls to an event, loading older messages if it isn't in the timeline yet.
+	/// Scrolls to an event in the room, switching to a detached timeline if it isn't in the current one.
 	func jump(to eventID: String) async throws {
-		var attempts = 0
-		while !room.timeline.contains(where: { $0.eventID == eventID }) {
-			guard room.hasMoreHistory, attempts < 20 else {
-				throw EventNotFoundError()
+		jumpID += 1
+		let id = jumpID
+		if !room.visibleTimeline.contains(where: { $0.eventID == eventID }) {
+			isJumping = true
+			defer {
+				if id == jumpID {
+					isJumping = false
+				}
 			}
-			attempts += 1
-			if room.isPaginating {
-				try await Task.sleep(for: .milliseconds(100))
-			} else {
-				try await client.loadMoreHistory(room)
+			let detached = try await client.loadContext(of: eventID, in: room)
+			guard id == jumpID else {
+				return
 			}
+			room.detached = detached
 		}
+		highlight(eventID)
+	}
+
+	/// Scrolls to an event that's already loaded.
+	func highlight(_ eventID: String) {
 		highlightedEvent = eventID
 		scrollRequest += 1
 		highlightTask?.cancel()
@@ -164,8 +185,4 @@ final class RoomContext {
 			}
 		}
 	}
-}
-
-struct EventNotFoundError: LocalizedError {
-	let errorDescription: String? = "That message is too far back to jump to."
 }
