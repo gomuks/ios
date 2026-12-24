@@ -68,6 +68,11 @@ struct RoomRow: View {
 		}
 		.padding(.vertical, style.padding)
 		.accessibilityElement(children: .combine)
+		.task(id: room.previewSender) {
+			if let sender = room.previewSender, let store = session.store.room(room.roomID) {
+				session.client.requestMember(sender, in: store)
+			}
+		}
 	}
 }
 

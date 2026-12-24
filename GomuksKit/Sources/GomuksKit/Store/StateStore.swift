@@ -272,6 +272,19 @@ public final class StateStore {
 		return room
 	}
 
+	func applyState(_ event: Event) {
+		guard let room = rooms[event.roomID] else {
+			return
+		}
+		room.applyState(event)
+		if event.type == EventType.member, event.stateKey == room.event(rowID: room.meta.previewEventRowID)?.sender {
+			refreshEntry(room)
+			if isCachingEnabled {
+				cache(.room, room.roomID, .set(Self.cacheValue(room.cacheSnapshot())))
+			}
+		}
+	}
+
 	func applyDecrypted(_ decrypted: DecryptedEvents) {
 		guard let room = rooms[decrypted.roomID] else {
 			return

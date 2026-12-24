@@ -318,10 +318,13 @@ public final class Client {
 					["room_id": .string($0.roomID), "type": .string($0.type), "state_key": .string($0.stateKey)]
 				})])
 				for event in await Self.parseEvents(response) {
-					store.rooms[event.roomID]?.applyState(event)
+					store.applyState(event)
 				}
 			} catch {
 				log.error("Failed to load state: \(error)")
+				for request in requests where request.type == EventType.member {
+					store.rooms[request.roomID]?.requestedMembers.remove(request.stateKey)
+				}
 			}
 		}
 	}
@@ -399,6 +402,9 @@ public final class Client {
 			"refetch": false,
 		])
 		room.applyFullState(await Self.parseEvents(response), includesMembers: includeMembers)
+		if includeMembers {
+			store.refreshEntry(room)
+		}
 	}
 
 	public func loadMoreHistory(_ room: RoomStore) async throws {

@@ -220,6 +220,17 @@ struct StoreTests {
 		#expect(room.viaServers(ownUserID: "@me:example.com") == ["example.com", "small.com", "big.com"])
 	}
 
+	@Test func updatesPreviewSenderWhenMemberIsLoaded() throws {
+		sync(["rooms": ["!a": [
+			"meta": meta("!a", name: "A", timestamp: 1, ["preview_event_rowid": 1]), "events": [event(1, "Hi")],
+		]]])
+		#expect(store.roomList.first?.previewSenderName == "you")
+		store.applyState(try #require(Event(event(2, "", [
+			"type": "m.room.member", "state_key": "@you:example.com", "content": ["displayname": "Yolanda"],
+		]))))
+		#expect(store.roomList.first?.previewSenderName == "Yolanda")
+	}
+
 	@Test func hidesReplacedRoomsOnlyWithValidPredecessor() {
 		sync(["rooms": ["!old": ["meta": meta("!old", name: "Old", timestamp: 1, ["tombstone": ["replacement_room": "!new"]])]]])
 		#expect(store.roomList.map(\.roomID) == ["!old"])
