@@ -211,12 +211,14 @@ public final class Client {
 			syncStatus = newStatus
 		case .syncComplete(let sync):
 			store.applySync(sync)
-			if sync.accountData.keys.contains(where: { $0 == "im.ponies.emote_rooms" || $0 == "m.image_pack.rooms" }) {
+			if isInitialized, sync.accountData.keys.contains(where: { $0 == "im.ponies.emote_rooms" || $0 == "m.image_pack.rooms" }) {
 				loadSubscribedPacks()
 			}
 		case .initComplete:
 			store.publishRoomListNow()
 			isInitialized = true
+			// Packs aren't cached, and their rooms may not have been synced yet when the subscriptions are received.
+			loadSubscribedPacks()
 			Task { await flushCache() }
 		case .eventsDecrypted(let decrypted):
 			store.applyDecrypted(decrypted)
