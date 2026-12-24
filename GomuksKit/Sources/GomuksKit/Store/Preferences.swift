@@ -23,6 +23,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 	case displayReadReceipts = "display_read_receipts"
 	case showMediaPreviews = "show_media_previews"
 	case autoplayGIFs = "autoplay_gifs"
+	case gifProvider = "gif_provider"
 	case showInlineImages = "show_inline_images"
 	case showInviteAvatars = "show_invite_avatars"
 	case codeBlockLineWrap = "code_block_line_wrap"
@@ -61,6 +62,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 	public var kind: PreferenceKind {
 		switch self {
 		case .codeBlockTheme: .choice(Self.codeBlockThemes)
+		case .gifProvider: .choice(GIFProvider.allCases.map(\.rawValue))
 		case .roomListStyle: .choice(["compact", "default", "spacious"])
 		default: .toggle
 		}
@@ -72,6 +74,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 			.pinFavorites, .pinLowPriority, .muteLowPriority, .alphabeticalOrder:
 			false
 		case .codeBlockTheme: "auto"
+		case .gifProvider: "klipy"
 		case .roomListStyle: "default"
 		default: true
 		}
@@ -92,6 +95,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .displayReadReceipts: "Display read receipts"
 		case .showMediaPreviews: "Show image and video previews"
 		case .autoplayGIFs: "Autoplay video GIFs"
+		case .gifProvider: "GIF provider"
 		case .showInlineImages: "Show inline images"
 		case .showInviteAvatars: "Show avatars in invites"
 		case .codeBlockLineWrap: "Code block line wrap"
@@ -124,6 +128,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .displayReadReceipts: "Should read receipts be shown in the timeline?"
 		case .showMediaPreviews: "If disabled, images and videos are only downloaded and shown after tapping them."
 		case .autoplayGIFs: "Whether GIF-like videos should play in a loop automatically instead of after tapping."
+		case .gifProvider: "The service to use for searching GIFs."
 		case .showInlineImages: "If disabled, custom emojis and other inline images are replaced with their text."
 		case .showInviteAvatars: "If disabled, the avatar of the room or inviter is not shown for invites."
 		case .codeBlockLineWrap: "Whether to wrap long lines in code blocks instead of scrolling horizontally."

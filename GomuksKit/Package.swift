@@ -14,6 +14,6 @@ let package = Package(
 			cSettings: [.define("ZSTD_DISABLE_ASM")]
 		),
 		.target(name: "GomuksKit", dependencies: ["CZstd"], resources: [.process("Resources")]),
-		.testTarget(name: "GomuksKitTests", dependencies: ["GomuksKit"]),
+		.testTarget(name: "GomuksKitTests", dependencies: ["GomuksKit"], resources: [.copy("Resources")]),
 	]
 )

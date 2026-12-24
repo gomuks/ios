@@ -219,6 +219,7 @@ public final class Client {
 			isInitialized = true
 			// Packs aren't cached, and their rooms may not have been synced yet when the subscriptions are received.
 			loadSubscribedPacks()
+			loadCommands()
 			Task { await flushCache() }
 		case .eventsDecrypted(let decrypted):
 			store.applyDecrypted(decrypted)
@@ -476,11 +477,23 @@ public final class Client {
 		return await Self.parseEvents(response).sorted { $0.timestamp < $1.timestamp }
 	}
 
+	private func loadCommands() {
+		Task {
+			do {
+				let definitions = try await request("get_command_definitions").array ?? []
+				store.commands = definitions.compactMap { BotCommand($0, source: BotCommand.gomuksSource) }
+			} catch {
+				log.error("Failed to load command definitions: \(error)")
+			}
+		}
+	}
+
 	// MARK: Sending
 
 	public func sendMessage(
 		_ text: String, in room: RoomStore, baseContent: JSONValue? = nil, replyTo: Event? = nil,
-		editing: Event? = nil, threadRoot: String? = nil, lastThreadEvent: String? = nil, urlPreviews: [JSONValue] = []
+		editing: Event? = nil, threadRoot: String? = nil, lastThreadEvent: String? = nil, urlPreviews: [JSONValue] = [],
+		extra: [String: JSONValue] = [:], mentioning: String? = nil
 	) async throws {
 		var mentionedUsers: [String] = []
 		var relation: [String: JSONValue] = [:]
@@ -507,6 +520,9 @@ public final class Client {
 				}
 			}
 		}
+		if let mentioning {
+			mentionedUsers = [mentioning]
+		}
 		var params: [String: JSONValue] = [
 			"room_id": .string(room.roomID),
 			"text": .string(text),
@@ -522,13 +538,83 @@ public final class Client {
 		if !urlPreviews.isEmpty {
 			params["url_previews"] = .array(urlPreviews)
 		}
+		var extra = extra
 		if !preferences.bool(.hideFingerprint, roomID: room.roomID) {
-			params["extra"] = ["app.gomuks": "ios"]
+			extra["app.gomuks"] = "ios"
+		}
+		if !extra.isEmpty {
+			params["extra"] = .object(extra)
 		}
 		let response = try await request("send_message", .object(params))
 		if let event = Event(response) {
 			room.applyOutgoing(event)
 		}
+	}
+
+	/// Sends a message to a room that doesn't have to be loaded. Used outside of the normal app interface.
+	public func sendMessage(_ text: String, baseContent: JSONValue? = nil, toRoom roomID: String) async throws {
+		var params: [String: JSONValue] = ["room_id": .string(roomID), "text": .string(text)]
+		params["base_content"] = baseContent
+		try await request("send_message", .object(params))
+	}
+
+	public func sendCommand(
+		_ invocation: CommandInvocation, in room: RoomStore, attachment: JSONValue? = nil, replyTo: Event? = nil,
+		threadRoot: String? = nil, lastThreadEvent: String? = nil
+	) async throws {
+		let command = invocation.command
+		guard command.isInternal || !preferences.bool(.hideFingerprint, roomID: room.roomID) else {
+			throw BackendError.command("Bot commands are disabled when the hide fingerprint option is enabled")
+		}
+		let content = (attachment ?? ["msgtype": "m.text"]).merging([
+			"body": .string(invocation.text),
+			"org.matrix.msc4391.command": [
+				"command": .string(command.name), "arguments": .object(invocation.arguments),
+			],
+		])
+		try await sendMessage(
+			"", in: room, baseContent: content, replyTo: replyTo, threadRoot: threadRoot, lastThreadEvent: lastThreadEvent,
+			mentioning: command.source
+		)
+	}
+
+	public func sendLocation(
+		_ location: GeoLocation, description: String, in room: RoomStore, replyTo: Event? = nil,
+		threadRoot: String? = nil, lastThreadEvent: String? = nil
+	) async throws {
+		let uri = JSONValue.string(location.uri)
+		try await sendMessage(
+			"", in: room,
+			baseContent: [
+				"msgtype": "m.location", "body": .string(description.isEmpty ? "Location" : description), "geo_uri": uri,
+			],
+			replyTo: replyTo, threadRoot: threadRoot, lastThreadEvent: lastThreadEvent,
+			extra: [
+				"org.matrix.msc3488.asset": ["type": "m.pin"],
+				"org.matrix.msc3488.location": ["uri": uri, "description": .string(description)],
+			]
+		)
+	}
+
+	// MARK: Polls
+
+	public func loadPollResponses(_ poll: Event, in room: RoomStore) async throws {
+		room.setPollResponses(try await relatedEvents(to: poll, in: room, relation: "m.reference"), for: poll.eventID)
+	}
+
+	public func vote(_ answers: [String], in poll: Event, room: RoomStore) async throws {
+		try await sendEvent(Poll.responseType, [
+			"m.relates_to": ["rel_type": "m.reference", "event_id": .string(poll.eventID)],
+			Poll.responseType: ["answers": .array(answers.map(JSONValue.string))],
+		], in: room)
+	}
+
+	public func closePoll(_ poll: Event, in room: RoomStore) async throws {
+		try await sendEvent(Poll.endType, [
+			"m.relates_to": ["rel_type": "m.reference", "event_id": .string(poll.eventID)],
+			Poll.endType: .object([:]),
+			"org.matrix.msc1767.text": "Poll closed",
+		], in: room)
 	}
 
 	public func sendEvent(_ type: String, _ content: JSONValue, in room: RoomStore) async throws {
@@ -668,7 +754,7 @@ public final class Client {
 	// Notification actions can be used without opening the app, so these must work before anything has been synced.
 
 	public func reply(to notification: MessageNotification, text: String) async throws {
-		try await request("send_message", ["room_id": .string(notification.roomID), "text": .string(text)])
+		try await sendMessage(text, toRoom: notification.roomID)
 	}
 
 	public func markRead(_ notification: MessageNotification) async throws {

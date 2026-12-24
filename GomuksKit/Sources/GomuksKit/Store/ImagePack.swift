@@ -7,6 +7,18 @@ public struct CustomEmoji: Sendable, Hashable, Identifiable {
 	public let info: JSONValue?
 
 	public var id: String { "\(shortcode) \(url)" }
+	public var uri: ContentURI? { ContentURI(url) }
+
+	public func matches(_ searchableQuery: String) -> Bool {
+		shortcode.searchable.contains(searchableQuery) || title.searchable.contains(searchableQuery)
+	}
+
+	/// The content for sending as a sticker. The backend converts the message type into an event type.
+	public var messageContent: JSONValue {
+		[
+			"msgtype": "m.sticker", "body": .string(title), "info": info ?? .object([:]), "url": .string(url),
+		]
+	}
 }
 
 public struct ImagePack: Sendable, Hashable, Identifiable {

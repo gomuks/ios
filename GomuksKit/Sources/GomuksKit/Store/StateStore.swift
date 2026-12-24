@@ -3,6 +3,8 @@ import Observation
 
 @MainActor @Observable
 public final class StateStore {
+	/// Commands handled by the backend.
+	public internal(set) var commands: [BotCommand] = []
 	public private(set) var roomList: [RoomListEntry] = []
 	public private(set) var invites: [String: InvitedRoom] = [:]
 	public private(set) var accountData: [String: JSONValue] = [:] {

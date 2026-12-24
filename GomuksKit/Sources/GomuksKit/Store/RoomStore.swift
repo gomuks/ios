@@ -32,6 +32,8 @@ public final class RoomStore: Identifiable {
 	public private(set) var eventRevision = 0
 	public private(set) var receiptRevision = 0
 	public private(set) var accountData: [String: JSONValue] = [:]
+	/// Votes in polls that have been displayed, by the ID of the poll and the row ID of the vote.
+	private var pollResponses: [String: [EventRowID: Event]] = [:]
 
 	@ObservationIgnored private(set) var rows: [TimelineRow] = []
 	@ObservationIgnored private var pendingEvents: [EventRowID] = []
@@ -110,6 +112,24 @@ public final class RoomStore: Identifiable {
 
 	public var pinnedEvents: [String] {
 		stateEvent(EventType.pinnedEvents)?.content["pinned"]?.stringArray ?? []
+	}
+
+	/// Returns nil if the responses haven't been loaded.
+	public func pollResponses(_ pollID: String) -> [Event]? {
+		pollResponses[pollID].map { Array($0.values) }
+	}
+
+	/// Commands of bots in the room.
+	public var botCommands: [BotCommand] {
+		let type = "org.matrix.msc4391.command_description"
+		return stateKeys(type).sorted().compactMap { key in
+			guard let event = stateEvent(type, key), event.redactedBy == nil,
+				!hasFullMemberList || member(event.sender)?.membership == "join"
+			else {
+				return nil
+			}
+			return BotCommand(event.content, source: event.sender)
+		}
 	}
 
 	public func receipts(for eventIDs: [String]) -> [Receipt] {
@@ -205,6 +225,7 @@ public final class RoomStore: Identifiable {
 			stateChanged()
 		}
 		if sync.reset {
+			pollResponses = [:]
 			rows = sync.timeline ?? []
 			pendingEvents = []
 		} else if let timeline = sync.timeline {
@@ -253,7 +274,14 @@ public final class RoomStore: Identifiable {
 			save(target)
 		}
 		requestedEvents.remove(event.eventID)
+		if event.relationType == "m.reference", let pollID = event.relatesTo, pollResponses[pollID] != nil {
+			pollResponses[pollID]?[event.rowID] = event
+		}
 		save(event)
+	}
+
+	func setPollResponses(_ events: [Event], for pollID: String) {
+		pollResponses[pollID] = Dictionary(events.map { ($0.rowID, $0) }) { _, last in last }
 	}
 
 	private func store(_ events: [Event]) {
@@ -460,6 +488,7 @@ public final class RoomStore: Identifiable {
 		receiptsByUser = [:]
 		requestedMembers = []
 		requestedEvents = []
+		pollResponses = [:]
 		isStateLoaded = false
 		stateLoadTask = nil
 		hasFullMemberList = false
