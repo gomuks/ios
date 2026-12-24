@@ -1,0 +1,96 @@
+import GomuksKit
+import SwiftUI
+
+struct RoomInfoView: View {
+	let room: RoomStore
+	@Environment(Session.self) private var session
+	@State private var isConfirmingLeave = false
+
+	private var client: Client { session.client }
+
+	var body: some View {
+		let meta = room.meta
+		List {
+			Section {
+				VStack(spacing: 8) {
+					AvatarView(room: meta, size: 96)
+					Text(meta.displayName).font(.title2.bold()).multilineTextAlignment(.center)
+					if let alias = meta.canonicalAlias {
+						Text(alias).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
+					}
+				}
+				.frame(maxWidth: .infinity)
+			}
+			.listRowBackground(Color.clear)
+			if let topic = room.stateEvent("m.room.topic"), let text = topic.content["topic"]?.nonEmptyString {
+				Section("Topic") {
+					RichTextView(text: RichText(topic.localContent, fallback: text), roomID: room.roomID)
+				}
+			} else if let topic = meta.topic {
+				Section("Topic") { Text(topic) }
+			}
+			Section {
+				NavigationLink(value: Panel.members(room.roomID)) {
+					Label("Members", systemImage: "person.2").badge(meta.joinedMemberCount ?? 0)
+				}
+				NavigationLink(value: Panel.pinnedMessages(room.roomID)) {
+					Label("Pinned messages", systemImage: "pin").badge(room.pinnedEvents.count)
+				}
+				if let userID = meta.dmUserID {
+					NavigationLink(value: Panel.user(userID, roomID: room.roomID)) {
+						Label("View user", systemImage: "person.crop.circle")
+					}
+				}
+			}
+			Section {
+				Toggle(isOn: Binding { client.isMuted(room.roomID) } set: { muted in
+					session.perform { try await client.setMuted(room.roomID, muted) }
+				}) {
+					Label("Mute", systemImage: "bell.slash")
+				}
+				tagToggle("Favorite", icon: "star", tag: "m.favourite")
+				tagToggle("Low priority", icon: "arrow.down.to.line", tag: "m.lowpriority")
+			}
+			Section("Details") {
+				LabeledContent("Encryption", value: meta.isEncrypted ? "Enabled" : "Not enabled")
+				if let version = room.stateEvent(EventType.create)?.content["room_version"]?.nonEmptyString {
+					LabeledContent("Room version", value: version)
+				}
+				LabeledContent("Room ID") {
+					Text(room.roomID).font(.caption.monospaced()).textSelection(.enabled)
+				}
+				NavigationLink("Room state", value: Panel.roomState(room.roomID))
+			}
+			Section {
+				if let link = MatrixURI.matrixTo(
+					meta.canonicalAlias ?? room.roomID,
+					via: meta.canonicalAlias == nil ? room.viaServers(ownUserID: client.userID) : []
+				) {
+					ShareLink("Share room", item: link)
+				}
+				Button("Leave room", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+					isConfirmingLeave = true
+				}
+				.confirmationDialog("Leave \(meta.displayName)?", isPresented: $isConfirmingLeave, titleVisibility: .visible) {
+					Button("Leave", role: .destructive) {
+						session.perform {
+							try await client.leaveRoom(room.roomID)
+							session.selectedRoomID = nil
+							session.panel = nil
+						}
+					}
+				}
+			}
+		}
+		.navigationTitle(meta.type == "m.space" ? "Space info" : "Room info")
+		.task { try? await client.loadRoomState(room) }
+	}
+
+	private func tagToggle(_ title: String, icon: String, tag: String) -> some View {
+		Toggle(isOn: Binding { room.accountData[EventType.tag]?["tags"]?[tag] != nil } set: { isTagged in
+			session.perform { try await client.setTag(tag, isTagged, on: room) }
+		}) {
+			Label(title, systemImage: icon)
+		}
+	}
+}
