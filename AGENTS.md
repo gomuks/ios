@@ -1,0 +1,85 @@
+# gomuks iOS
+Native SwiftUI frontend for a remote gomuks backend. See [README.md](README.md) for requirements, building and the
+directory structure.
+
+The backend and gomuks web live in [gomuks/gomuks](https://github.com/gomuks/gomuks), usually cloned in `../gomuks`.
+They're the reference for the protocol and for how features should behave:
+
+* `pkg/hicli/jsoncmd/`: names, parameters and responses of all commands and events.
+* `pkg/gomuks/`: the HTTP API (auth, SSE, media, uploads, URL previews).
+* `web/src/api/`: the state store that `GomuksKit/Sources/GomuksKit/Store` mirrors.
+* `web/src/ui/`: the UI. Check how web does something before designing it from scratch.
+
+Don't work around backend bugs or missing backend features in the app without asking.
+
+## Commands
+```shell
+# Unit tests, fast and don't need a simulator
+(cd GomuksKit && swift test)
+
+# Compile the app
+xcodebuild build -project Gomuks.xcodeproj -scheme Gomuks \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+
+# One UI test, needs the environment variables listed in the README
+xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -parallel-testing-enabled NO -collect-test-diagnostics never \
+  -only-testing:GomuksUITests/ScreenshotTests/testTimeline
+```
+
+* Redirect stdin from `/dev/null` and save the `xcodebuild` output to a file, as it's very long.
+* Without `-collect-test-diagnostics never`, a crash in a UI test can make `xcodebuild` hang for a long time.
+* Look at the screenshots after changing the UI. Passing UI tests don't mean that things are drawn correctly:
+  elements can exist in the accessibility tree while being invisible.
+* Check dark mode, large text and iPad too when changing layouts.
+
+## Testing with a real account
+* Only use a backend and room that the user has given for testing, and always set `GOMUKS_WRITE_ROOM`. It makes debug
+  builds block commands that change anything outside that room, including read receipts and typing notifications.
+  File uploads aren't covered by it.
+* If a new command is read-only and doesn't start with `get_`, add it to `DebugWriteGuard` in `Client.swift`.
+* Don't send messages in loops, homeservers have rate limits.
+* Never commit credentials, server addresses, room IDs or recorded sync data.
+
+## Architecture
+* Logic that doesn't need UIKit or SwiftUI belongs in `GomuksKit` with a unit test. The app target is for views and
+  platform APIs.
+* `Client` owns the connection and wraps every backend command in a method. Views call those methods instead of
+  `request` directly.
+* `StateStore` and `RoomStore` are in-memory and main actor isolated. Only the room list is cached on disk, and only
+  in low bandwidth mode.
+* `Session` holds everything for the logged in account, including navigation. Sheets are `Panel` values: add a case
+  and handle it in `PanelView`. Run failable actions from views with `session.perform`, which shows an alert on errors.
+* `RoomContext` is the UI state of one open room or thread: draft, reply, edit, attachment and scroll requests.
+* Preferences use the same keys and defaults as web. Don't add one to `Preference` before something uses it.
+* Message HTML comes from the backend's `sanitized_html`, and is parsed into `RichText` and rendered natively. Don't
+  use web views.
+* Unsupported events must stay visible as hidden events rather than being dropped.
+* Media isn't re-encoded in the app. Conversions are requested from the backend, and unplayable files can be shared.
+
+## Pitfalls
+* The timeline is an upside-down `UICollectionView`, so the newest message is at index 0 and the top of the content is
+  the bottom of the screen. Rows are flipped back inside SwiftUI. Flipping the cell's `contentView` instead causes
+  layout problems, and system features like scroll edge effects, swipe action icons and context menu previews need
+  special handling.
+* `StableCell` and `redrawVisibleCells` in `TimelineView` work around UIKit and SwiftUI bugs: a crash from endless
+  layout passes and new content in existing cells not being drawn. Don't remove them without testing both.
+* Build backend URLs with `BackendConnection.url(_:query:)`. Go drops query parameters with an unencoded `;`, which
+  `URLComponents` doesn't escape.
+* Media players can't use the auth cookie, so they need the URL from `playableMediaURL`.
+* Columns of a split view can have a compact size class on iPad. Read `horizontalSizeClass` in `MainView` instead.
+* User-installed root certificates must keep working, so don't replace the default server trust evaluation.
+* The project file uses synchronized folders, which means new files don't need to be added to it.
+* The team ID belongs in the ignored `Local.xcconfig`, never in the project file.
+* `CZstd/zstddeclib.c` is generated, see the readme next to it. Don't edit it, and don't add other dependencies
+  without asking.
+
+## Code style
+* Swift 6 with strict concurrency, tabs for indentation and lines of at most about 120 characters.
+* Don't write comments that repeat what the code says. Comments are for things that aren't obvious from the code, like
+  the reason for a workaround.
+* Prefer system components, SF Symbols and semantic colors over custom ones. Icon-only buttons need a label for
+  VoiceOver.
+* Commit messages use the format `area: description`, where the area is usually a directory or file name in lower
+  case, like `timeline: fix scroll anchoring`. Changes in GomuksKit use `kit`.
