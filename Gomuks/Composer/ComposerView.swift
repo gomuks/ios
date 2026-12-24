@@ -1,0 +1,423 @@
+import GomuksKit
+import PhotosUI
+import QuickLookThumbnailing
+import SwiftUI
+
+struct ComposerView: View {
+	@Bindable var context: RoomContext
+
+	@Environment(Session.self) private var session
+	@FocusState private var isFocused: Bool
+	@State private var pickedPhoto: PhotosPickerItem?
+	@State private var isPickingPhoto = false
+	@State private var isPickingFile = false
+	@State private var isUsingCamera = false
+	@State private var isPickingEmoji = false
+	@State private var lastTypingSent = Date.distantPast
+
+	private var client: Client { session.client }
+	private var room: RoomStore { context.room }
+
+	private var isUploading: Bool {
+		if case .uploading? = context.attachment?.state { true } else { false }
+	}
+
+	private var canSend: Bool {
+		if let attachment = context.attachment {
+			if case .ready = attachment.state { return true } else { return false }
+		}
+		return !context.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+	}
+
+	private var hasPermission: Bool {
+		let type = room.meta.isEncrypted ? EventType.encrypted : EventType.message
+		let powerLevels = room.powerLevels
+		return powerLevels.level(of: client.userID) >= powerLevels.level(forEvent: type)
+	}
+
+	var body: some View {
+		VStack(spacing: 8) {
+			TypingIndicator(room: room)
+			if room.meta.replacementRoomID != nil || room.meta.tombstoneBody != nil {
+				TombstoneBar(room: room)
+			} else if hasPermission {
+				ComposerSuggestions(context: context)
+				composer
+			} else {
+				Text("You don't have permission to send messages")
+					.font(.footnote)
+					.foregroundStyle(.secondary)
+					.padding(.horizontal, 16)
+					.padding(.vertical, 10)
+					.glassEffect()
+			}
+		}
+		.padding(.horizontal, 12)
+		.padding(.bottom, 8)
+		.photosPicker(isPresented: $isPickingPhoto, selection: $pickedPhoto, matching: .any(of: [.images, .videos]))
+		.fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.item], onCompletion: importFile)
+		.fullScreenCover(isPresented: $isUsingCamera) {
+			CameraView(onCapture: attach).ignoresSafeArea()
+		}
+		.sheet(isPresented: $isPickingEmoji) {
+			EmojiPicker(room: room) { insert($0) }
+		}
+		.onChange(of: pickedPhoto) { _, item in importPhoto(item) }
+		.onChange(of: context.wantsFocus, initial: true) { _, wantsFocus in
+			if wantsFocus {
+				isFocused = true
+				context.wantsFocus = false
+			}
+		}
+		.onChange(of: context.draft) { _, draft in updateTyping(isEmpty: draft.isEmpty) }
+		.onDisappear(perform: stopTyping)
+	}
+
+	private var composer: some View {
+		GlassEffectContainer(spacing: 8) {
+			HStack(alignment: .bottom, spacing: 8) {
+				if context.editing == nil {
+					attachmentMenu
+				}
+				VStack(alignment: .leading, spacing: 0) {
+					ComposerContextBar(context: context)
+					inputRow
+				}
+				.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+			}
+		}
+	}
+
+	private var inputRow: some View {
+		HStack(alignment: .bottom, spacing: 4) {
+			TextField(
+				context.attachment == nil ? room.meta.isEncrypted ? "Encrypted message" : "Message" : "Caption",
+				text: $context.draft, axis: .vertical
+			)
+			.lineLimit(1...8)
+			.focused($isFocused)
+			.padding(.leading, 16)
+			.padding(.vertical, 11)
+			.accessibilityIdentifier("composer")
+			.onKeyPress(.return, phases: .down) { press in
+				guard press.modifiers.contains(.command) else {
+					return .ignored
+				}
+				send()
+				return .handled
+			}
+			Button("Emoji", systemImage: "face.smiling") { isPickingEmoji = true }
+				.labelStyle(.iconOnly)
+				.buttonStyle(.plain)
+				.foregroundStyle(.secondary)
+				.frame(width: 34, height: 44)
+			if canSend || isUploading || context.editing != nil {
+				Button(action: send) {
+					Image(systemName: context.editing == nil ? "arrow.up" : "checkmark")
+						.font(.body.bold())
+						.foregroundStyle(.white)
+						.frame(width: 34, height: 34)
+						.background(canSend ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary), in: .circle)
+				}
+				.buttonStyle(.plain)
+				.disabled(!canSend)
+				.accessibilityLabel(context.editing == nil ? "Send" : "Save edit")
+				.accessibilityIdentifier("send")
+				.padding(5)
+				.transition(.scale.combined(with: .opacity))
+			}
+		}
+		.padding(.trailing, canSend || isUploading || context.editing != nil ? 0 : 8)
+		.animation(.snappy, value: canSend)
+	}
+
+	private var attachmentMenu: some View {
+		Menu {
+			Button("Photo or Video", systemImage: "photo") { isPickingPhoto = true }
+			if CameraView.isAvailable {
+				Button("Camera", systemImage: "camera") { isUsingCamera = true }
+			}
+			Button("File", systemImage: "folder") { isPickingFile = true }
+		} label: {
+			Image(systemName: "plus")
+				.font(.title3)
+				.frame(width: 44, height: 44)
+				.contentShape(.circle)
+		}
+		.menuOrder(.fixed)
+		.buttonStyle(.plain)
+		.glassEffect(.regular.interactive(), in: .circle)
+		.disabled(context.attachment != nil)
+		.accessibilityLabel("Attach")
+	}
+
+	// MARK: Attachments
+
+	private func attach(_ file: URL) {
+		context.attachment?.discard()
+		let attachment = Attachment(file: file)
+		attachment.upload(with: client.connection, encrypt: room.meta.isEncrypted)
+		withAnimation { context.attachment = attachment }
+	}
+
+	private func importPhoto(_ item: PhotosPickerItem?) {
+		guard let item else {
+			return
+		}
+		pickedPhoto = nil
+		session.perform {
+			if let media = try await item.loadTransferable(type: PickedMedia.self) {
+				attach(media.file)
+			}
+		}
+	}
+
+	private func importFile(_ result: Result<URL, any Error>) {
+		session.perform {
+			let url = try result.get()
+			let isScoped = url.startAccessingSecurityScopedResource()
+			defer {
+				if isScoped {
+					url.stopAccessingSecurityScopedResource()
+				}
+			}
+			attach(try Attachment.temporaryCopy(of: url))
+		}
+	}
+
+	private func insert(_ emoji: Emoji) {
+		if emoji.customURI != nil {
+			context.draft += MatrixMarkdown.customEmoji(emoji.name, url: emoji.key)
+		} else {
+			context.draft += emoji.key
+		}
+	}
+
+	// MARK: Sending
+
+	private func send() {
+		guard canSend else {
+			return
+		}
+		let text = context.draft
+		let replyTo = context.replyTo
+		let editing = context.editing
+		var baseContent: JSONValue?
+		if case .ready(let content)? = context.attachment?.state {
+			baseContent = content
+		} else if let editing, MediaContent(editing.content) != nil {
+			baseContent = editing.content
+		}
+		let isAtBottom = context.isAtBottom
+
+		withAnimation(.snappy) {
+			if editing == nil {
+				context.draft = ""
+			} else {
+				context.cancelEditing()
+			}
+			context.replyTo = nil
+			context.attachment?.discard()
+			context.attachment = nil
+		}
+		stopTyping()
+		session.perform {
+			do {
+				try await client.sendMessage(
+					text, in: room, baseContent: baseContent, replyTo: replyTo, editing: editing,
+					threadRoot: context.threadRoot, lastThreadEvent: context.lastThreadEvent
+				)
+				if !isAtBottom, editing == nil {
+					context.scrollToBottom()
+				}
+			} catch {
+				if context.draft.isEmpty {
+					context.draft = text
+					context.replyTo = replyTo
+				}
+				throw error
+			}
+		}
+	}
+
+	private func updateTyping(isEmpty: Bool) {
+		if isEmpty {
+			stopTyping()
+		} else if isFocused, context.editing == nil, lastTypingSent.timeIntervalSinceNow < -5 {
+			lastTypingSent = .now
+			Task { try? await client.setTyping(true, in: room) }
+		}
+	}
+
+	private func stopTyping() {
+		guard lastTypingSent != .distantPast else {
+			return
+		}
+		lastTypingSent = .distantPast
+		Task { try? await client.setTyping(false, in: room) }
+	}
+}
+
+/// Shows what the message being written is related to: a reply, an edit or an attachment.
+private struct ComposerContextBar: View {
+	let context: RoomContext
+	@Environment(Session.self) private var session
+
+	var body: some View {
+		VStack(spacing: 0) {
+			if let editing = context.editing {
+				bar("Editing message", EventSummary.text(editing, in: context.room), icon: "pencil") {
+					context.cancelEditing()
+				}
+			} else if let replyTo = context.replyTo {
+				bar(
+					"Replying to \(context.room.displayName(replyTo.sender))",
+					EventSummary.text(replyTo, in: context.room), icon: "arrowshape.turn.up.left"
+				) {
+					context.replyTo = nil
+				}
+			}
+			if let attachment = context.attachment {
+				AttachmentBar(attachment: attachment) {
+					attachment.discard()
+					withAnimation { context.attachment = nil }
+				} retry: {
+					attachment.upload(with: session.client.connection, encrypt: context.room.meta.isEncrypted)
+				}
+			}
+		}
+	}
+
+	private func bar(_ title: String, _ detail: String, icon: String, cancel: @escaping () -> Void) -> some View {
+		HStack(spacing: 10) {
+			Image(systemName: icon).foregroundStyle(.tint)
+			VStack(alignment: .leading, spacing: 1) {
+				Text(title).font(.caption.weight(.semibold))
+				Text(detail).font(.caption).foregroundStyle(.secondary)
+			}
+			.lineLimit(1)
+			.frame(maxWidth: .infinity, alignment: .leading)
+			CancelButton { withAnimation(.snappy, cancel) }
+		}
+		.padding(.leading, 16)
+		.padding(.trailing, 6)
+		.padding(.top, 8)
+	}
+}
+
+private struct CancelButton: View {
+	let action: () -> Void
+
+	var body: some View {
+		Button("Cancel", systemImage: "xmark.circle.fill", action: action)
+			.labelStyle(.iconOnly)
+			.buttonStyle(.plain)
+			.foregroundStyle(.secondary)
+			.frame(width: 36, height: 36)
+	}
+}
+
+private struct AttachmentBar: View {
+	let attachment: Attachment
+	let cancel: () -> Void
+	let retry: () -> Void
+	@State private var thumbnail: UIImage?
+	@Environment(\.displayScale) private var displayScale
+
+	var body: some View {
+		HStack(spacing: 10) {
+			Group {
+				if let thumbnail {
+					Image(uiImage: thumbnail).resizable().scaledToFill()
+				} else {
+					Image(systemName: "doc.fill").foregroundStyle(.tint)
+				}
+			}
+			.frame(width: 44, height: 44)
+			.background(.fill.tertiary)
+			.clipShape(.rect(cornerRadius: 8))
+			VStack(alignment: .leading, spacing: 3) {
+				Text(attachment.name).font(.caption.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+				switch attachment.state {
+				case .uploading(let progress):
+					ProgressView(value: progress)
+				case .ready:
+					Text("Ready to send").font(.caption).foregroundStyle(.secondary)
+				case .failed(let error):
+					Button("\(error) Tap to retry.", action: retry)
+						.buttonStyle(.plain)
+						.font(.caption)
+						.foregroundStyle(.red)
+						.lineLimit(2)
+				}
+			}
+			.frame(maxWidth: .infinity, alignment: .leading)
+			CancelButton(action: cancel)
+		}
+		.padding(.leading, 12)
+		.padding(.trailing, 6)
+		.padding(.top, 10)
+		.task(id: attachment.file) {
+			let request = QLThumbnailGenerator.Request(
+				fileAt: attachment.file, size: CGSize(width: 44, height: 44), scale: displayScale,
+				representationTypes: .thumbnail
+			)
+			thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).uiImage
+		}
+	}
+}
+
+private struct TombstoneBar: View {
+	let room: RoomStore
+	@Environment(Session.self) private var session
+
+	var body: some View {
+		HStack {
+			Text(room.meta.tombstoneBody ?? "This room has been replaced").font(.footnote)
+			Spacer()
+			if let replacement = room.meta.replacementRoomID {
+				Button("Go to new room") {
+					if session.store.room(replacement) != nil {
+						session.openRoom(replacement)
+					} else {
+						let via = room.stateEvent("m.room.tombstone").map { [MatrixID.serverName($0.sender)] } ?? []
+						session.panel = .roomPreview(replacement, via: via)
+					}
+				}
+				.buttonStyle(.glassProminent)
+			}
+		}
+		.padding(.leading, 16)
+		.padding(8)
+		.glassEffect(in: .rect(cornerRadius: 24))
+	}
+}
+
+private struct TypingIndicator: View {
+	let room: RoomStore
+	@Environment(Client.self) private var client
+
+	var body: some View {
+		let typing = room.typing.filter { $0 != client.userID }
+		if !typing.isEmpty {
+			HStack(spacing: 6) {
+				Image(systemName: "ellipsis")
+					.symbolEffect(.variableColor.iterative, options: .repeating)
+				ForEach(typing.prefix(4), id: \.self) { userID in
+					AvatarView(userID: userID, profile: room.member(userID), size: 16)
+				}
+				Text(typing.count > 4
+					? "\(typing.count) users are typing"
+					: "\(humanJoin(typing.map(room.displayName))) \(typing.count == 1 ? "is" : "are") typing")
+					.lineLimit(1)
+			}
+			.font(.caption)
+			.foregroundStyle(.secondary)
+			.padding(.horizontal, 12)
+			.padding(.vertical, 6)
+			.glassEffect()
+			.frame(maxWidth: .infinity, alignment: .leading)
+			.task(id: typing) { typing.prefix(4).forEach { client.requestMember($0, in: room) } }
+		}
+	}
+}
