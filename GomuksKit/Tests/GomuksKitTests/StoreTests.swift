@@ -122,6 +122,11 @@ struct StoreTests {
 		#expect(texts() == [])
 	}
 
+	@Test func removesBlankLinesFromPreviews() throws {
+		let event = try #require(Event(event(1, "x", ["local_content": ["preview_text": "one\n\n \r\ntwo\nthree\n"]])))
+		#expect(event.localContent?.previewText == "one\ntwo\nthree")
+	}
+
 	@Test func movesReceiptsForward() throws {
 		sync(["rooms": ["!a": [
 			"meta": meta("!a", name: "A", timestamp: 1),

@@ -26,7 +26,7 @@ public struct LocalContent: Sendable, Hashable {
 
 	init(_ json: JSONValue) {
 		sanitizedHTML = json["sanitized_html"]?.nonEmptyString
-		previewText = json["preview_text"]?.nonEmptyString
+		previewText = json["preview_text"]?.nonEmptyString?.withoutBlankLines
 		editSource = json["edit_source"]?.nonEmptyString
 		wasPlaintext = json["was_plaintext"]?.bool ?? false
 		bigEmoji = json["big_emoji"]?.bool ?? false
@@ -173,4 +173,11 @@ public enum EventType {
 	public static let pollStart = "org.matrix.msc3381.poll.start"
 	public static let tag = "m.tag"
 	public static let preferences = "fi.mau.gomuks.preferences"
+}
+
+extension String {
+	/// Previews have a limited number of lines, so blank lines would look like missing text.
+	fileprivate var withoutBlankLines: String {
+		split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }.joined(separator: "\n")
+	}
 }
