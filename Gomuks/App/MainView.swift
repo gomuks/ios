@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MainView: View {
 	@Bindable var session: Session
+	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	@State private var compactColumn = NavigationSplitViewColumn.content
 
 	private var client: Client { session.client }
@@ -19,7 +20,7 @@ struct MainView: View {
 		NavigationSplitView(preferredCompactColumn: $compactColumn) {
 			SpaceList()
 		} content: {
-			RoomListView(filter: session.filter ?? .all)
+			RoomListView(showsSettingsButton: horizontalSizeClass == .compact, filter: session.filter ?? .all)
 		} detail: {
 			// A stack is needed for the toolbar to be updated correctly when switching rooms.
 			NavigationStack {

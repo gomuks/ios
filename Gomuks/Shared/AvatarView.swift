@@ -24,6 +24,7 @@ struct AvatarView: View {
 	private var fallback: some View {
 		Circle()
 			.fill(Color.sender(id).opacity(0.2))
+			.background(Color(.systemBackground), in: .circle)
 			.overlay {
 				Text(MatrixID.fallbackCharacter(name: name, id: id))
 					.font(.system(size: size * 0.5, weight: .semibold))

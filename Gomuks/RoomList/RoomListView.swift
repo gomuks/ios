@@ -2,6 +2,7 @@ import GomuksKit
 import SwiftUI
 
 struct RoomListView: View {
+	let showsSettingsButton: Bool
 	let filter: RoomFilter
 	@Environment(Session.self) private var session
 	@State private var query = ""
@@ -36,7 +37,9 @@ struct RoomListView: View {
 		.autocorrectionDisabled()
 		.textInputAutocapitalization(.never)
 		.toolbar {
-			ToolbarItem(placement: .primaryAction) { SettingsButton() }
+			if showsSettingsButton {
+				ToolbarItem(placement: .primaryAction) { SettingsButton() }
+			}
 			DefaultToolbarItem(kind: .search, placement: .bottomBar)
 		}
 	}
