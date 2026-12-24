@@ -26,18 +26,6 @@ struct SettingsView: View {
 			Section("Preferences") {
 				NavigationLink("Account preferences") { PreferenceList(level: .account) }
 				NavigationLink("Device preferences") { PreferenceList(level: .device) }
-				if let roomID = session.selectedRoomID, let room = session.store.room(roomID) {
-					NavigationLink {
-						PreferenceList(level: .roomAccount, room: room)
-					} label: {
-						LabeledContent("Room preferences (account)", value: room.meta.displayName)
-					}
-					NavigationLink {
-						PreferenceList(level: .roomDevice, room: room)
-					} label: {
-						LabeledContent("Room preferences (device)", value: room.meta.displayName)
-					}
-				}
 			}
 			Section("Notifications") {
 				LabeledContent("Status", value: notificationStatus)

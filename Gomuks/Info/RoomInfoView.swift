@@ -57,6 +57,10 @@ struct RoomInfoView: View {
 				tagToggle("Favorite", icon: "star", tag: "m.favourite")
 				tagToggle("Low priority", icon: "arrow.down.to.line", tag: "m.lowpriority")
 			}
+			Section("Preferences") {
+				NavigationLink("On all devices") { PreferenceList(level: .roomAccount, room: room) }
+				NavigationLink("On this device") { PreferenceList(level: .roomDevice, room: room) }
+			}
 			Section("Details") {
 				LabeledContent("Encryption", value: meta.isEncrypted ? "Enabled" : "Not enabled")
 				if let version = room.stateEvent(EventType.create)?.content["room_version"]?.nonEmptyString {
