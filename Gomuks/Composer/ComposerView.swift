@@ -131,7 +131,8 @@ struct ComposerView: View {
 						inputRow
 					}
 				}
-				.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+				// Interactive glass would block taps on the part of the attachment menu that's on top of it.
+				.glassEffect(in: .rect(cornerRadius: 22))
 			}
 		}
 	}
