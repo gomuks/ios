@@ -60,9 +60,10 @@ struct RoomView: View {
 					Task { try? await client.markRead(room) }
 				}
 			}
-			// The history is dropped when resuming fails, so it has to be loaded again after reconnecting.
+			// The history and state are dropped when resuming fails, so they have to be loaded again after reconnecting.
 			.task(id: client.isInitialized && room.timeline.isEmpty) {
 				if client.isInitialized, room.timeline.isEmpty {
+					session.perform { try await client.loadRoomState(room) }
 					loadHistory()
 				}
 			}
