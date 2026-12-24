@@ -223,7 +223,11 @@ struct ComposerView: View {
 		guard context.editing == nil, let type = item.mediaType else {
 			return
 		}
-		session.perform { attach(try await item.temporaryFile(type)) }
+		session.perform {
+			// Files from the clipboard have random names.
+			let name = type.conforms(to: .image) ? "image" : "video"
+			attach(try await item.temporaryFile(type, fallbackName: name))
+		}
 	}
 
 	private func importPhoto(_ item: PhotosPickerItem?) {
@@ -304,6 +308,9 @@ struct ComposerView: View {
 					threadRoot: context.threadRoot, lastThreadEvent: context.lastThreadEvent,
 					urlPreviews: previews
 				)
+				if editing == nil {
+					ShareSuggestions.donate(room.meta, media: session.media)
+				}
 				if !isAtBottom, editing == nil {
 					context.scrollToBottom()
 				}
@@ -325,6 +332,7 @@ struct ComposerView: View {
 		session.perform {
 			do {
 				try await action(replyTo)
+				ShareSuggestions.donate(room.meta, media: session.media)
 				if !isAtBottom {
 					context.scrollToBottom()
 				}

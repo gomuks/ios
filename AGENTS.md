@@ -55,6 +55,13 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * Push notifications: `PushManager` registers the device, `AppDelegate` handles notification actions and background
   pushes, and the `GomuksNotifications` extension decrypts and displays messages. The extension gets the credentials and
   the encryption key through a shared keychain group, and must stay below the 24 MB memory limit of the system.
+* The `GomuksShare` extension only uses `BackendConnection`, not `Client`. `ShareSuggestions` saves a list of recent
+  rooms for it in the shared keychain group. The few files it needs from the app are listed as membership exceptions of
+  the `Gomuks` folder in the project file.
+* LaTeX is parsed and laid out by `GomuksKit/Math` using the STIX Two Math font that's included in the system. Formulas
+  with unsupported commands are displayed as source code.
+* `CommandInvocation` parses commands the same way as gomuks web, and shares its test data in `Resources/commands`. Commands
+  from `Client.store.commands` are executed by the backend, except for the ones in `Session.runLocally`.
 * Preferences use the same keys and defaults as web, except that low bandwidth mode is enabled by default. Don't add one to `Preference` before something uses it.
 * Message HTML comes from the backend's `sanitized_html`, and is parsed into `RichText` and rendered natively. Don't
   use web views.

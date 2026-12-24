@@ -37,9 +37,10 @@ manually. It needs a macOS runner with Xcode and the following variables:
 
 ## Structure
 * `GomuksKit` is a Swift package with everything that doesn't depend on UIKit: the backend connection, state store,
-  preferences, HTML parser and timeline logic. Its tests can be run on macOS with `swift test`.
+  preferences, HTML parser, LaTeX renderer and timeline logic. Its tests can be run on macOS with `swift test`.
 * `Gomuks` is the app itself. It's mostly SwiftUI, with a flipped `UICollectionView` for the timeline.
 * `GomuksNotifications` is the notification service extension, which decrypts pushes before they're displayed.
+* `GomuksShare` is the share extension for sending text, links and files from other apps.
 * `GomuksUITests` walks through the app using a real backend and takes screenshots.
 
 ### UI tests

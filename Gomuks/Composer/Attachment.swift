@@ -53,13 +53,20 @@ final class Attachment {
 				}
 				state = .ready(content)
 			} catch {
+				guard !Task.isCancelled else {
+					return
+				}
 				state = .failed(error.localizedDescription)
 			}
 		}
 	}
 
-	func discard() {
+	func cancel() {
 		task?.cancel()
+	}
+
+	func discard() {
+		cancel()
 		try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
 	}
 
@@ -88,16 +95,15 @@ extension NSItemProvider {
 	}
 
 	@MainActor
-	func temporaryFile(_ type: UTType) async throws -> URL {
-		let suggestedName = suggestedName
+	func temporaryFile(_ type: UTType, fallbackName: String? = nil) async throws -> URL {
+		let suggestedName = suggestedName ?? fallbackName
 		return try await withCheckedThrowingContinuation { continuation in
 			_ = loadFileRepresentation(for: type) { url, _, error in
 				continuation.resume(with: Result {
 					guard let url else {
 						throw error ?? CocoaError(.fileReadUnknown)
 					}
-					// The name of the file is random if there's no suggested name.
-					var name = suggestedName ?? (type.conforms(to: .image) ? "image" : "video")
+					var name = suggestedName ?? url.lastPathComponent
 					if (name as NSString).pathExtension.isEmpty {
 						name += "." + (url.pathExtension.isEmpty ? type.preferredFilenameExtension ?? "" : url.pathExtension)
 					}

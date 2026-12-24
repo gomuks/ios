@@ -62,6 +62,7 @@ final class Session {
 				client.start()
 			}
 		case .background:
+			ShareSuggestions.save(client.store.roomList)
 			// Without the background task the system could suspend the app before the cache has been saved.
 			let identifier = UIApplication.shared.beginBackgroundTask()
 			pauseTask = Task {

@@ -41,6 +41,7 @@ final class Account {
 		await push.deactivate(client: session.client)
 		await session.destroy()
 		KeychainItem.credentials.delete()
+		await ShareSuggestions.clear()
 	}
 
 	/// Runs whenever the app has finished connecting to the backend.

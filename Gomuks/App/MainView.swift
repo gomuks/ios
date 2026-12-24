@@ -16,6 +16,7 @@ struct MainView: View {
 			splitView
 				.onChange(of: client.isInitialized, initial: true) { _, isInitialized in
 					if isInitialized {
+						ShareSuggestions.save(client.store.roomList)
 						Task { await account.connected() }
 					}
 				}
