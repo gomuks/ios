@@ -83,6 +83,8 @@ struct FullScreenVideo: View {
 				} else if let player {
 					VideoPlayer(player: player)
 						.ignoresSafeArea()
+				} else {
+					ProgressView()
 				}
 			}
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -97,7 +99,12 @@ struct FullScreenVideo: View {
 		}
 		.task {
 			try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-			let item = AVPlayerItem(url: url)
+			let asset = AVURLAsset(url: url)
+			guard (try? await asset.load(.isPlayable)) == true else {
+				hasFailed = !Task.isCancelled
+				return
+			}
+			let item = AVPlayerItem(asset: asset)
 			let player = AVPlayer(playerItem: item)
 			self.player = player
 			player.play()

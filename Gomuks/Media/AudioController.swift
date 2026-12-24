@@ -53,8 +53,8 @@ final class AudioController {
 		if assetDuration.isNumeric {
 			duration = assetDuration.seconds
 		}
-		try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-		try AVAudioSession.sharedInstance().setActive(true)
+		try await Self.activateSession()
+		try Task.checkCancellation()
 		let item = AVPlayerItem(asset: asset)
 		let player = AVPlayer(playerItem: item)
 		self.player = player
@@ -72,6 +72,17 @@ final class AudioController {
 		}
 	}
 
+	@concurrent
+	private nonisolated static func activateSession() async throws {
+		try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+		try AVAudioSession.sharedInstance().setActive(true)
+	}
+
+	@concurrent
+	private nonisolated static func deactivateSession() async {
+		try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+	}
+
 	func seek(to time: TimeInterval) {
 		position = time
 		player?.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
@@ -86,7 +97,7 @@ final class AudioController {
 		timeObserver = nil
 		player?.pause()
 		if player != nil {
-			try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+			Task { await Self.deactivateSession() }
 		}
 		player = nil
 		current = nil
