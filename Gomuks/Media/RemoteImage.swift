@@ -23,6 +23,7 @@ struct RemoteImage<Placeholder: View>: View {
 	}
 
 	var body: some View {
+		let image = image
 		Group {
 			if let image {
 				if animates, let data = image.animationData {
@@ -37,6 +38,7 @@ struct RemoteImage<Placeholder: View>: View {
 			}
 		}
 		.task(id: request) {
+			// The image may have been cached after the body was evaluated, so this must not check the cache again.
 			guard let request, image == nil else {
 				return
 			}
