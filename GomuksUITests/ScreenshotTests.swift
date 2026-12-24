@@ -129,7 +129,7 @@ final class ScreenshotTests: XCTestCase {
 	}
 
 	func testNavigation() throws {
-		XCTAssertTrue(app.buttons["settings"].firstMatch.waitForExistence(timeout: 30))
+		XCTAssertTrue(app.staticTexts[environment["GOMUKS_ROOM_NAME"]!].firstMatch.waitForExistence(timeout: 30))
 		app.navigationBars.buttons.firstMatch.tap()
 		sleep(1)
 		screenshot("spaces")
@@ -167,6 +167,77 @@ final class ScreenshotTests: XCTestCase {
 		sent.swipeLeft()
 		sleep(1)
 		screenshot("swipe-reply")
+	}
+
+	func testAttachments() throws {
+		try openRoom()
+		app.buttons["Attach"].firstMatch.tap()
+		app.buttons["Photo or Video"].firstMatch.tap()
+		let photo = app.images.matching(NSPredicate(format: "label CONTAINS 'Photo'")).firstMatch
+		XCTAssertTrue(photo.waitForExistence(timeout: 20))
+		screenshot("photo-picker")
+		photo.tap()
+		let ready = app.staticTexts["Ready to send"]
+		XCTAssertTrue(ready.waitForExistence(timeout: 60))
+		screenshot("photo-attached")
+		app.buttons["send"].tap()
+		XCTAssertTrue(ready.waitForNonExistence(timeout: 10))
+
+		app.buttons["Record voice message"].firstMatch.tap()
+		let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+		if allow.waitForExistence(timeout: 5) {
+			allow.tap()
+		}
+		sleep(4)
+		screenshot("recording")
+		try XCTSkipIf(app.alerts.firstMatch.exists, "Recording isn't possible without a microphone")
+		app.buttons["Finish recording"].firstMatch.tap()
+		XCTAssertTrue(ready.waitForExistence(timeout: 60))
+		screenshot("voice-attached")
+		app.buttons["send"].tap()
+		sleep(6)
+		screenshot("attachments-sent")
+	}
+
+	func testURLPreview() throws {
+		try openRoom()
+		let composer = app.descendants(matching: .any)["composer"].firstMatch
+		composer.tap()
+		composer.typeText("https://github.com/gomuks/gomuks ")
+		let suggestion = app.buttons["Preview https://github.com/gomuks/gomuks"].firstMatch
+		XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+		suggestion.tap()
+		XCTAssertTrue(suggestion.waitForNonExistence(timeout: 30))
+		sleep(2)
+		screenshot("preview-draft")
+		app.buttons["send"].tap()
+		sleep(4)
+		screenshot("preview-sent")
+	}
+
+	func testLowBandwidthMode() throws {
+		XCTAssertTrue(app.buttons["settings"].firstMatch.waitForExistence(timeout: 30))
+		app.buttons["settings"].firstMatch.tap()
+		app.staticTexts["Device preferences"].tap()
+		let toggle = app.switches["Low bandwidth mode"].firstMatch
+		for _ in 0..<12 where !toggle.isHittable {
+			app.swipeUp()
+		}
+		toggle.switches.firstMatch.tap()
+		sleep(1)
+		screenshot("low-bandwidth-enabled")
+		app.terminate()
+		app.launch()
+		sleep(8)
+		app.terminate()
+		app.launch()
+		app.buttons["settings"].firstMatch.tap()
+		let status = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'from cache'")).firstMatch
+		for _ in 0..<4 where !status.exists {
+			app.swipeUp()
+		}
+		screenshot("low-bandwidth-cache")
+		XCTAssertTrue(status.exists)
 	}
 
 	func testInfo() throws {
