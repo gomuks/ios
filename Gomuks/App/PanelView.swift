@@ -45,6 +45,12 @@ struct PanelView: View {
 			withRoom(roomID) { PinnedMessagesView(context: session.context(for: $0)) }
 		case .search(let roomID):
 			withRoom(roomID) { MessageSearchView(context: session.context(for: $0)) }
+		case .notifications(let roomID):
+			if let roomID {
+				withRoom(roomID) { NotificationsView(room: $0) }
+			} else {
+				NotificationsView(room: nil)
+			}
 		case .user(let userID, let roomID):
 			UserView(userID: userID, room: roomID.flatMap(session.store.room))
 		case .roomPreview(let identifier, let via):

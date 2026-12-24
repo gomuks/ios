@@ -39,6 +39,9 @@ struct RoomListView: View {
 		.autocorrectionDisabled()
 		.textInputAutocapitalization(.never)
 		.toolbar {
+			ToolbarItem(placement: .primaryAction) {
+				Button("Notifications", systemImage: "bell") { session.panel = .notifications(nil) }
+			}
 			if showsSettingsButton {
 				ToolbarItem(placement: .primaryAction) { SettingsButton() }
 			}

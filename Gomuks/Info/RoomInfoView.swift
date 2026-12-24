@@ -39,6 +39,9 @@ struct RoomInfoView: View {
 				NavigationLink(value: Panel.search(room.roomID)) {
 					Label("Search messages", systemImage: "magnifyingglass")
 				}
+				NavigationLink(value: Panel.notifications(room.roomID)) {
+					Label("Mentions", systemImage: "at")
+				}
 				if let userID = meta.dmUserID {
 					NavigationLink(value: Panel.user(userID, roomID: room.roomID)) {
 						Label("View user", systemImage: "person.crop.circle")

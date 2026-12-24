@@ -9,6 +9,8 @@ enum Panel: Hashable, Identifiable {
 	case members(String)
 	case pinnedMessages(String)
 	case search(String)
+	/// All rooms are included if the room ID is nil.
+	case notifications(String?)
 	case user(String, roomID: String?)
 	case roomPreview(String, via: [String])
 	case thread(roomID: String, rootID: String)
@@ -31,6 +33,9 @@ final class Session {
 	var selectedRoomID: String? {
 		didSet {
 			client.store.activeRoomID = selectedRoomID
+			if let selectedRoomID, selectedRoomID != oldValue {
+				store.room(selectedRoomID)?.detached = nil
+			}
 		}
 	}
 	var panel: Panel?
@@ -120,6 +125,14 @@ final class Session {
 		selectedRoomID = roomID
 	}
 
+	func jump(to eventID: String, from context: RoomContext) {
+		if context.threadEvents.contains(eventID) {
+			context.highlight(eventID)
+		} else {
+			openRoom(context.room.roomID, eventID: eventID)
+		}
+	}
+
 	func open(_ notification: MessageNotification) {
 		openRoom(notification.roomID)
 		Task {
@@ -170,7 +183,7 @@ final class Session {
 			if let url = URL(string: reference), open(url, from: context.room.roomID) {
 				return true
 			} else if reference.hasPrefix("$") {
-				try await context.jump(to: reference)
+				jump(to: reference, from: context)
 			} else if let sigil = reference.first, "#!@".contains(sigil) {
 				open(reference, via: invocation.arguments["via"]?.stringArray ?? [], from: context.room.roomID)
 			} else {
