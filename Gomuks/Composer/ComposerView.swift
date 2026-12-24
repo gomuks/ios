@@ -160,10 +160,6 @@ struct ComposerView: View {
 				.accessibilityIdentifier("send")
 				.padding(5)
 				.transition(.scale.combined(with: .opacity))
-			} else if context.attachment == nil {
-				Button("Record voice message", systemImage: "mic", action: startRecording)
-					.buttonStyle(.icon(width: 34, height: 44))
-					.foregroundStyle(.secondary)
 			}
 		}
 		.padding(.trailing, canSend || isUploading || context.editing != nil ? 0 : 8)
@@ -177,6 +173,7 @@ struct ComposerView: View {
 				Button("Camera", systemImage: "camera") { isUsingCamera = true }
 			}
 			Button("File", systemImage: "folder") { isPickingFile = true }
+			Button("Voice Message", systemImage: "mic", action: startRecording)
 			Button("Sticker", systemImage: "face.dashed") { isPickingSticker = true }
 			Button("GIF", systemImage: "sparkles.rectangle.stack") { isPickingGIF = true }
 			Button("Location", systemImage: "mappin.and.ellipse") { isPickingLocation = true }

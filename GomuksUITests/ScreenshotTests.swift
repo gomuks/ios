@@ -199,7 +199,8 @@ final class ScreenshotTests: XCTestCase {
 		app.buttons["send"].tap()
 		XCTAssertTrue(ready.waitForNonExistence(timeout: 10))
 
-		app.buttons["Record voice message"].firstMatch.tap()
+		app.buttons["Attach"].firstMatch.tap()
+		app.buttons["Voice Message"].firstMatch.tap()
 		let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
 		if allow.waitForExistence(timeout: 5) {
 			allow.tap()
