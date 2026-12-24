@@ -5,6 +5,7 @@ import SwiftUI
 struct ComposerSuggestions: View {
 	let context: RoomContext
 	@Environment(Session.self) private var session
+	@State private var members: [RoomMember] = []
 
 	private enum Suggestion: Identifiable {
 		case user(RoomMember)
@@ -26,7 +27,7 @@ struct ComposerSuggestions: View {
 		let query = String(lastWord.dropFirst())
 		switch lastWord.first {
 		case "@":
-			return context.room.members(matching: query).prefix(8).map(Suggestion.user)
+			return members.matching(query).prefix(8).map(Suggestion.user)
 		case ":" where query.count >= 2 && !query.contains(":"):
 			let searchable = query.searchable
 			guard !searchable.isEmpty else {
@@ -56,7 +57,9 @@ struct ComposerSuggestions: View {
 		}
 		Color.clear.frame(height: 0).task(id: lastWord.first == "@") {
 			if lastWord.first == "@" {
+				members = await context.room.members()
 				try? await session.client.loadMembers(context.room)
+				members = await context.room.members()
 			}
 		}
 	}

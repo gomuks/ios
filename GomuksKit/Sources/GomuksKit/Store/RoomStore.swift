@@ -11,6 +11,13 @@ public struct RoomMember: Sendable, Identifiable, Hashable {
 	public var displayName: String { MatrixID.displayName(userID, profile) }
 }
 
+extension [RoomMember] {
+	public func matching(_ query: String) -> [RoomMember] {
+		let query = query.searchable
+		return query.isEmpty ? self : filter { $0.searchString.contains(query) }
+	}
+}
+
 @MainActor @Observable
 public final class RoomStore: Identifiable {
 	public nonisolated let roomID: String
@@ -34,6 +41,7 @@ public final class RoomStore: Identifiable {
 	@ObservationIgnored private var receiptsByEvent: [String: [Receipt]] = [:]
 	@ObservationIgnored private var receiptsByUser: [String: Receipt] = [:]
 	@ObservationIgnored private var memberCache: [RoomMember]?
+	@ObservationIgnored private var viaServerCache: [String]?
 	@ObservationIgnored private var nextRevision = 1
 	@ObservationIgnored var isStateLoaded = false
 	@ObservationIgnored var stateLoadTask: Task<Void, any Error>?
@@ -109,18 +117,25 @@ public final class RoomStore: Identifiable {
 		return eventIDs.flatMap { receiptsByEvent[$0] ?? [] }
 	}
 
-	public var members: [RoomMember] {
-		_ = stateRevision
+	/// Joined, invited and knocking members sorted by power level and name.
+	public func members() async -> [RoomMember] {
 		if let memberCache {
 			return memberCache
 		}
-		let powerLevels = powerLevels
-		let members = (state[EventType.member] ?? [:]).compactMap { userID, rowID -> RoomMember? in
-			guard let event = eventsByRowID[rowID] else {
-				return nil
-			}
+		let revision = stateRevision
+		let events = (state[EventType.member] ?? [:]).values.compactMap { eventsByRowID[$0] }
+		let members = await Self.sortedMembers(events, powerLevels)
+		if revision == stateRevision {
+			memberCache = members
+		}
+		return members
+	}
+
+	@concurrent
+	private nonisolated static func sortedMembers(_ events: [Event], _ powerLevels: PowerLevels) async -> [RoomMember] {
+		events.compactMap { event -> RoomMember? in
 			let profile = MemberProfile(event.content)
-			guard ["join", "invite", "knock"].contains(profile.membership) else {
+			guard let userID = event.stateKey, ["join", "invite", "knock"].contains(profile.membership) else {
 				return nil
 			}
 			return RoomMember(
@@ -140,33 +155,34 @@ public final class RoomStore: Identifiable {
 			case .orderedSame: left.userID < right.userID
 			}
 		}
-		memberCache = members
-		return members
-	}
-
-	public func members(matching query: String) -> [RoomMember] {
-		let query = query.searchable
-		return query.isEmpty ? members : members.filter { $0.searchString.contains(query) }
 	}
 
 	/// Servers that are likely to be able to help others join this room.
 	public func viaServers(ownUserID: String) -> [String] {
+		_ = stateRevision
+		if let viaServerCache {
+			return viaServerCache
+		}
 		let ownServer = MatrixID.serverName(ownUserID)
 		var counts: [String: Int] = [:]
-		var powerServer: String?
-		let usersDefault = powerLevels.usersDefault
-		for member in members {
-			let server = MatrixID.serverName(member.userID)
-			guard server != ownServer else {
+		var mostPowerful: (level: Int, userID: String)?
+		let powerLevels = powerLevels
+		for (userID, rowID) in state[EventType.member] ?? [:] {
+			let server = MatrixID.serverName(userID)
+			guard server != ownServer, eventsByRowID[rowID]?.content["membership"]?.string == "join" else {
 				continue
 			}
-			if powerServer == nil, member.powerLevel > usersDefault {
-				powerServer = server
+			let level = powerLevels.level(of: userID)
+			if level > powerLevels.usersDefault, mostPowerful.map({ ($0.level, userID) < (level, $0.userID) }) ?? true {
+				mostPowerful = (level, userID)
 			}
 			counts[server, default: 0] += 1
 		}
+		let powerServer = mostPowerful.map { MatrixID.serverName($0.userID) }
 		let biggest = counts.filter { $0.key != powerServer }.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
-		return [ownServer] + [powerServer, biggest].compactMap(\.self)
+		let servers = [ownServer] + [powerServer, biggest].compactMap(\.self)
+		viaServerCache = servers
+		return servers
 	}
 
 	// MARK: Applying changes
@@ -178,9 +194,7 @@ public final class RoomStore: Identifiable {
 		if !sync.accountData.isEmpty {
 			accountData.merge(sync.accountData) { _, new in new }
 		}
-		for event in sync.events {
-			apply(event)
-		}
+		store(sync.events)
 		if !sync.state.isEmpty {
 			for (type, changes) in sync.state {
 				state[type, default: [:]].merge(changes) { _, new in new }
@@ -205,13 +219,8 @@ public final class RoomStore: Identifiable {
 	}
 
 	func applyPagination(events: [Event], related: [Event], receipts: [String: [Receipt]], reset: Bool) {
-		for event in related where eventsByRowID[event.rowID] == nil {
-			apply(event)
-		}
-		let newRows = events.reversed().map { event in
-			apply(event)
-			return TimelineRow(timelineRowID: event.timelineRowID, eventRowID: event.rowID)
-		}
+		store(related.filter { eventsByRowID[$0.rowID] == nil } + events)
+		let newRows = events.reversed().map { TimelineRow(timelineRowID: $0.timelineRowID, eventRowID: $0.rowID) }
 		rows = reset ? newRows : newRows + rows
 		rebuildTimeline()
 		for (eventID, eventReceipts) in receipts {
@@ -220,6 +229,12 @@ public final class RoomStore: Identifiable {
 	}
 
 	func apply(_ event: Event, pending: Bool = false, viewRedacted: Bool = false) {
+		store(event, pending: pending, viewRedacted: viewRedacted)
+		eventRevision += 1
+	}
+
+	/// Saves an event without notifying observers, which is slow to do separately for thousands of events.
+	private func store(_ event: Event, pending: Bool = false, viewRedacted: Bool = false) {
 		var event = event
 		event.isPending = pending
 		event.isViewingRedacted = viewRedacted
@@ -233,12 +248,22 @@ public final class RoomStore: Identifiable {
 				event.applyEdit(edit)
 			}
 		} else if event.relationType == "m.replace", let targetID = event.relatesTo,
-			var target = self.event(targetID), target.lastEditRowID == event.rowID {
+			var target = rowIDsByEventID[targetID].flatMap({ eventsByRowID[$0] }), target.lastEditRowID == event.rowID {
 			target.applyEdit(event)
 			save(target)
 		}
 		requestedEvents.remove(event.eventID)
 		save(event)
+	}
+
+	private func store(_ events: [Event]) {
+		guard !events.isEmpty else {
+			return
+		}
+		for event in events {
+			store(event)
+		}
+		eventRevision += 1
 	}
 
 	func applyIfMissing(_ event: Event) {
@@ -257,7 +282,6 @@ public final class RoomStore: Identifiable {
 		}
 		eventsByRowID[event.rowID] = event
 		rowIDsByEventID[event.eventID] = event.rowID
-		eventRevision += 1
 	}
 
 	func setViewingRedacted(_ eventID: String, _ viewing: Bool) {
@@ -266,6 +290,7 @@ public final class RoomStore: Identifiable {
 		}
 		event.isViewingRedacted = viewing
 		save(event)
+		eventRevision += 1
 		rebuildTimeline()
 	}
 
@@ -281,6 +306,7 @@ public final class RoomStore: Identifiable {
 
 	private func stateChanged() {
 		memberCache = nil
+		viaServerCache = nil
 		stateRevision += 1
 	}
 
@@ -297,12 +323,12 @@ public final class RoomStore: Identifiable {
 	}
 
 	func applyFullState(_ events: [Event], includesMembers: Bool) {
+		store(events.filter { $0.stateKey != nil })
 		var newState: [String: [String: EventRowID]] = [:]
 		for event in events {
 			guard let stateKey = event.stateKey else {
 				continue
 			}
-			apply(event)
 			newState[event.type, default: [:]][stateKey] = event.rowID
 		}
 		if includesMembers {
@@ -317,9 +343,7 @@ public final class RoomStore: Identifiable {
 	}
 
 	func applyDecrypted(_ decrypted: DecryptedEvents) {
-		for event in decrypted.events {
-			apply(event)
-		}
+		store(decrypted.events)
 		rebuildTimeline()
 		if let previewEventRowID = decrypted.previewEventRowID {
 			meta.previewEventRowID = previewEventRowID

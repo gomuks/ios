@@ -100,6 +100,64 @@ struct StoreTests {
 		#expect(store.rooms(filter: .all, query: "b").map(\.roomID) == ["!b"])
 	}
 
+	@Test func countsUnreadsPerFilter() {
+		sync([
+			"rooms": [
+				"!a": ["meta": meta("!a", name: "A", timestamp: 1, ["unread_messages": 2])],
+				"!b": ["meta": meta("!b", name: "B", timestamp: 2, ["unread_messages": 3, "dm_user_id": "@you:example.com"])],
+			],
+			"space_edges": ["!parent": [["child_id": "!child"]], "!child": [["child_id": "!a"]]],
+			"top_level_spaces": ["!parent"],
+		])
+		#expect(store.unreadCounts(.all).messages == 5)
+		#expect(store.unreadCounts(.directChats).messages == 3)
+		#expect(store.unreadCounts(.space("!parent")).messages == 2)
+		#expect(store.unreadCounts(.orphans) == UnreadCounts())
+	}
+
+	@Test func publishesRoomListInBatches() async throws {
+		store.publishInterval = .milliseconds(50)
+		for index in 0..<10 {
+			sync(["rooms": [.init("!\(index)"): ["meta": meta("!\(index)", name: "Room", timestamp: index)]]])
+		}
+		#expect(store.roomList.isEmpty)
+		store.publishRoomListNow()
+		#expect(store.roomList.count == 10)
+		sync(["left_rooms": ["!0"]])
+		try await Task.sleep(for: .milliseconds(300))
+		#expect(store.roomList.count == 9)
+	}
+
+	@Test func tracksMutedRooms() {
+		sync(["account_data": ["m.push_rules": ["content": ["global": ["room": [
+			["rule_id": "!muted", "enabled": true, "actions": []],
+			["rule_id": "!loud", "enabled": true, "actions": ["notify"]],
+			["rule_id": "!disabled", "enabled": false, "actions": []],
+		]]]]]])
+		#expect(store.mutedRooms == ["!muted"])
+	}
+
+	@Test func sortsMembersAndPicksViaServers() async throws {
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 1)]]])
+		let room = try #require(store.rooms["!a"])
+		func state(_ rowID: Int, _ type: String, _ key: String, _ content: JSONValue) throws -> Event {
+			try #require(Event(event(rowID, "", ["type": .string(type), "state_key": .string(key), "content": content])))
+		}
+		func member(_ rowID: Int, _ userID: String, _ name: String, _ membership: String = "join") throws -> Event {
+			try state(rowID, EventType.member, userID, ["membership": .string(membership), "displayname": .string(name)])
+		}
+		room.applyFullState([
+			try state(1, EventType.powerLevels, "", ["users": ["@admin:small.com": 100]]),
+			try member(2, "@b:big.com", "Bob"), try member(3, "@a:big.com", "Alice"),
+			try member(4, "@admin:small.com", "Zed"), try member(5, "@gone:left.com", "Gone", "leave"),
+			try member(6, "@me:example.com", "Me"),
+		], includesMembers: true)
+		let members = await room.members()
+		#expect(members.map(\.displayName) == ["Zed", "Alice", "Bob", "Me"])
+		#expect(members.matching("ali").map(\.userID) == ["@a:big.com"])
+		#expect(room.viaServers(ownUserID: "@me:example.com") == ["example.com", "small.com", "big.com"])
+	}
+
 	@Test func hidesReplacedRoomsOnlyWithValidPredecessor() {
 		sync(["rooms": ["!old": ["meta": meta("!old", name: "Old", timestamp: 1, ["tombstone": ["replacement_room": "!new"]])]]])
 		#expect(store.roomList.map(\.roomID) == ["!old"])

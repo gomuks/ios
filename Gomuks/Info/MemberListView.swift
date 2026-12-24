@@ -6,9 +6,11 @@ struct MemberListView: View {
 	@Environment(Session.self) private var session
 	@State private var query = ""
 	@State private var isLoading = true
+	@State private var allMembers: [RoomMember] = []
 
 	var body: some View {
-		let members = room.members(matching: query)
+		let members = allMembers.matching(query)
+		let defaultPowerLevel = room.powerLevels.usersDefault
 		List(members) { member in
 			NavigationLink(value: Panel.user(member.userID, roomID: room.roomID)) {
 				HStack(spacing: 12) {
@@ -18,7 +20,7 @@ struct MemberListView: View {
 						Text(member.userID).font(.caption).foregroundStyle(.secondary).lineLimit(1)
 					}
 					Spacer()
-					status(member)
+					status(member, defaultPowerLevel)
 				}
 			}
 		}
@@ -29,10 +31,11 @@ struct MemberListView: View {
 			}
 		}
 		.navigationTitle("Members")
-		.navigationSubtitle(isLoading ? Text("Loading…") : Text("^[\(room.members.count) member](inflect: true)"))
+		.navigationSubtitle(isLoading ? Text("Loading…") : Text("^[\(allMembers.count) member](inflect: true)"))
 		.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search members")
 		.autocorrectionDisabled()
 		.textInputAutocapitalization(.never)
+		.task(id: room.stateRevision) { allMembers = await room.members() }
 		.task {
 			defer { isLoading = false }
 			do {
@@ -45,7 +48,7 @@ struct MemberListView: View {
 	}
 
 	@ViewBuilder
-	private func status(_ member: RoomMember) -> some View {
+	private func status(_ member: RoomMember, _ defaultPowerLevel: Int) -> some View {
 		Group {
 			if member.profile.membership == "invite" {
 				Text("Invited")
@@ -53,7 +56,7 @@ struct MemberListView: View {
 				Text("Wants to join")
 			} else if member.powerLevel == .max {
 				Text("Creator")
-			} else if member.powerLevel != room.powerLevels.usersDefault {
+			} else if member.powerLevel != defaultPowerLevel {
 				Text(member.powerLevel, format: .number)
 			}
 		}

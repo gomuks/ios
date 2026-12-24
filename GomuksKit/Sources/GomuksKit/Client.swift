@@ -42,6 +42,7 @@ public final class Client {
 		self.connection = connection
 		preferences = PreferenceStore(defaults: defaults)
 		store = StateStore(preferences: preferences)
+		store.publishInterval = .milliseconds(500)
 	}
 
 	// MARK: Lifecycle
@@ -123,6 +124,8 @@ public final class Client {
 					position: position, serverTimestamp: store.serverTimestamp
 				)
 				for try await message in stream {
+					// Events that were already received must not be applied after the state has been cleared.
+					try Task.checkCancellation()
 					if status != .connected {
 						status = .connected
 					}
@@ -196,9 +199,10 @@ public final class Client {
 			if changedUser {
 				store.clear()
 				position = .init()
-				Task {
-					await cache?.delete()
-					reconnect()
+				runTask?.cancel()
+				runTask = Task { [weak self] in
+					await self?.cache?.delete()
+					await self?.connectLoop()
 				}
 			} else if !newState.userID.isEmpty {
 				store.cacheChange(.userID, .set(.string(newState.userID)))
@@ -211,6 +215,7 @@ public final class Client {
 				loadSubscribedPacks()
 			}
 		case .initComplete:
+			store.publishRoomListNow()
 			isInitialized = true
 			Task { await flushCache() }
 		case .eventsDecrypted(let decrypted):
@@ -267,6 +272,12 @@ public final class Client {
 
 	// MARK: Loading data
 
+	/// Responses can have thousands of events, so they're parsed outside the main actor.
+	@concurrent
+	private nonisolated static func parseEvents(_ json: JSONValue?) async -> [Event] {
+		json?.array?.compactMap(Event.init) ?? []
+	}
+
 	@discardableResult
 	public func request(_ command: String, _ data: JSONValue = .object([:])) async throws -> JSONValue {
 		#if DEBUG
@@ -303,7 +314,7 @@ public final class Client {
 				let response = try await request("get_specific_room_state", ["keys": .array(requests.map {
 					["room_id": .string($0.roomID), "type": .string($0.type), "state_key": .string($0.stateKey)]
 				})])
-				for event in response.array?.compactMap(Event.init) ?? [] {
+				for event in await Self.parseEvents(response) {
 					store.rooms[event.roomID]?.applyState(event)
 				}
 			} catch {
@@ -384,7 +395,7 @@ public final class Client {
 			"fetch_members": .bool(includeMembers && !room.meta.hasMemberList),
 			"refetch": false,
 		])
-		room.applyFullState(response.array?.compactMap(Event.init) ?? [], includesMembers: includeMembers)
+		room.applyFullState(await Self.parseEvents(response), includesMembers: includeMembers)
 	}
 
 	public func loadMoreHistory(_ room: RoomStore) async throws {
@@ -400,16 +411,15 @@ public final class Client {
 			"limit": room.rows.count < 100 ? 50 : 100,
 			"reset": false,
 		])
+		let events = await Self.parseEvents(response["events"])
+		let related = await Self.parseEvents(response["related_events"])
 		guard room.rows.first?.timelineRowID == oldest else {
 			// The timeline was reset while loading, so this data doesn't connect to it anymore.
 			return
 		}
 		room.hasMoreHistory = response["has_more"]?.bool ?? false
 		room.applyPagination(
-			events: response["events"]?.array?.compactMap(Event.init) ?? [],
-			related: response["related_events"]?.array?.compactMap(Event.init) ?? [],
-			receipts: Receipt.parseMap(response["receipts"]),
-			reset: false
+			events: events, related: related, receipts: Receipt.parseMap(response["receipts"]), reset: false
 		)
 	}
 
@@ -421,8 +431,8 @@ public final class Client {
 			"room_id": .string(room.roomID), "since": .string(since), "direction": "b", "limit": 50,
 			"thread_root": .string(rootID),
 		])
-		let events = response["events"]?.array?.compactMap(Event.init) ?? []
-		for event in (response["related_events"]?.array?.compactMap(Event.init) ?? []) + events {
+		let events = await Self.parseEvents(response["events"])
+		for event in await Self.parseEvents(response["related_events"]) + events {
 			room.applyIfMissing(event)
 		}
 		return (events.reversed().map(\.eventID), response["next_batch"]?.nonEmptyString)
@@ -437,8 +447,8 @@ public final class Client {
 		]
 		params["next_batch"] = nextBatch.map(JSONValue.string)
 		let response = try await request(isLocal ? "search_local" : "search_server", .object(params))
-		let events = response["events"]?.array?.compactMap(Event.init) ?? []
-		for event in (response["related_events"]?.array?.compactMap(Event.init) ?? []) + events {
+		let events = await Self.parseEvents(response["events"])
+		for event in await Self.parseEvents(response["related_events"]) + events {
 			room.applyIfMissing(event)
 		}
 		return (events.map(\.eventID), response["next_batch"]?.nonEmptyString)
@@ -461,7 +471,7 @@ public final class Client {
 		let response = try await request("get_related_events", [
 			"room_id": .string(room.roomID), "event_id": .string(event.eventID), "relation_type": .string(relation),
 		])
-		return (response.array?.compactMap(Event.init) ?? []).sorted { $0.timestamp < $1.timestamp }
+		return await Self.parseEvents(response).sorted { $0.timestamp < $1.timestamp }
 	}
 
 	// MARK: Sending
@@ -641,11 +651,7 @@ public final class Client {
 	}
 
 	public func isMuted(_ roomID: String) -> Bool {
-		let rules = store.accountData["m.push_rules"]?["global"]?["room"]?.array ?? []
-		guard let rule = rules.first(where: { $0["rule_id"]?.string == roomID }) else {
-			return false
-		}
-		return rule["enabled"]?.bool == true && !(rule["actions"]?.stringArray.contains("notify") ?? false)
+		store.mutedRooms.contains(roomID)
 	}
 
 	public func setMuted(_ roomID: String, _ muted: Bool) async throws {
@@ -709,13 +715,16 @@ public final class Client {
 		if level.isLocal {
 			preferences.setLocal(preference, value, roomID: roomID)
 			store.rebuildRoomList()
+			if preference == .lowBandwidth, !preferences.bool(.lowBandwidth) {
+				await deleteCache()
+			}
 			return
 		}
 		let updated = preferences.content(at: level, roomID: roomID).setting(preference.rawValue, value)
 		try await setAccountData(EventType.preferences, updated, roomID: level.isRoom ? roomID : nil)
 	}
 
-	/// Forgets the on-disk room list cache. It's recreated on the next launch if low bandwidth mode is enabled.
+	/// Forgets the on-disk room list cache. It's recreated on the next launch unless low bandwidth mode is disabled.
 	public func deleteCache() async {
 		store.isCachingEnabled = false
 		await (cache ?? StateCache()).delete()

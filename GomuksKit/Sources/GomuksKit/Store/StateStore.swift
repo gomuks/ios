@@ -5,9 +5,15 @@ import Observation
 public final class StateStore {
 	public private(set) var roomList: [RoomListEntry] = []
 	public private(set) var invites: [String: InvitedRoom] = [:]
-	public private(set) var accountData: [String: JSONValue] = [:]
+	public private(set) var accountData: [String: JSONValue] = [:] {
+		didSet { updateMutedRooms() }
+	}
 	public private(set) var topLevelSpaces: [String] = []
 	public private(set) var spaceRevision = 0
+	public private(set) var mutedRooms: Set<String> = []
+	/// Bumped when rooms are added or removed.
+	private var roomsRevision = 0
+	private var unreadCounts: [RoomFilter: UnreadCounts] = [:]
 	public let preferences: PreferenceStore
 
 	/// Kept in the unread filter even after the room has been read.
@@ -19,6 +25,11 @@ public final class StateStore {
 	@ObservationIgnored private var entries: [String: RoomListEntry] = [:]
 	@ObservationIgnored private var spaces = SpaceGraph()
 
+	/// How often the room list can be updated. Nil means that all changes are published immediately.
+	@ObservationIgnored var publishInterval: Duration?
+	@ObservationIgnored private var publishTask: Task<Void, Never>?
+	@ObservationIgnored private var needsPublish = false
+
 	/// Whether changes should be collected for writing to the on-disk cache.
 	@ObservationIgnored var isCachingEnabled = false
 	@ObservationIgnored private var cacheChanges: [StateCache.Key: StateCache.Change] = [:]
@@ -28,36 +39,34 @@ public final class StateStore {
 	}
 
 	public func room(_ roomID: String) -> RoomStore? {
-		// Room list changes are the only way for rooms to appear or disappear.
-		_ = roomList
+		_ = roomsRevision
 		return rooms[roomID]
 	}
 
 	// MARK: Room list
 
 	public func rooms(filter: RoomFilter, query: String = "") -> [RoomListEntry] {
-		let query = query.searchable
-		return roomList.filter { entry in
-			(query.isEmpty || entry.searchName.contains(query)) && includes(entry, in: filter)
-		}
-	}
-
-	private func includes(_ entry: RoomListEntry, in filter: RoomFilter) -> Bool {
 		_ = spaceRevision
-		return switch filter {
-		case .all: true
-		case .unread: entry.hasUnreads || entry.roomID == activeRoomID
-		case .directChats: entry.dmUserID != nil
-		case .orphans: entry.dmUserID == nil && !spaces.isInAnySpace(entry.roomID)
-		case .space(let id): spaces.rooms(in: id).contains(entry.roomID)
+		let query = query.searchable
+		let includes = spaces.predicate(for: filter)
+		return roomList.filter { entry in
+			(query.isEmpty || entry.searchName.contains(query))
+				&& (includes(entry) || (filter == .unread && entry.roomID == activeRoomID))
 		}
 	}
 
 	public func unreadCounts(_ filter: RoomFilter) -> UnreadCounts {
-		roomList.reduce(into: UnreadCounts()) { counts, entry in
-			if entry.hasUnreads, includes(entry, in: filter) {
-				counts.add(entry)
-			}
+		unreadCounts[filter] ?? UnreadCounts()
+	}
+
+	private func updateMutedRooms() {
+		let rules = accountData["m.push_rules"]?["global"]?["room"]?.array ?? []
+		let muted = Set(rules.compactMap { rule in
+			rule["enabled"]?.bool == true && !(rule["actions"]?.stringArray.contains("notify") ?? false)
+				? rule["rule_id"]?.string : nil
+		})
+		if muted != mutedRooms {
+			mutedRooms = muted
 		}
 	}
 
@@ -94,24 +103,53 @@ public final class StateStore {
 	}
 
 	private func publishRoomList() {
-		let alphabetical = preferences.bool(.alphabeticalOrder)
-		let pinFavorites = preferences.bool(.pinFavorites)
-		let pinLowPriority = preferences.bool(.pinLowPriority)
-		let sorted = entries.values.sorted { left, right in
-			if pinLowPriority, left.isLowPriority != right.isLowPriority {
-				return right.isLowPriority
-			}
-			if pinFavorites, left.favoriteOrder != right.favoriteOrder {
-				return (left.favoriteOrder ?? .infinity) < (right.favoriteOrder ?? .infinity)
-			}
-			if alphabetical {
-				let order = left.name.localizedStandardCompare(right.name)
-				return order == .orderedSame ? left.roomID < right.roomID : order == .orderedAscending
-			}
-			return (left.sortingTimestamp, left.roomID) > (right.sortingTimestamp, right.roomID)
+		guard let publishInterval else {
+			publishRoomListNow()
+			return
 		}
-		if sorted != roomList {
-			roomList = sorted
+		needsPublish = true
+		guard publishTask == nil else {
+			return
+		}
+		publishTask = Task { [weak self] in
+			while let self, !Task.isCancelled, needsPublish {
+				needsPublish = false
+				let (entries, spaces, order, previous) = (entries, spaces, roomListOrder, roomList)
+				let snapshot = await Task.detached(priority: .userInitiated) {
+					RoomListSnapshot(entries: entries, spaces: spaces, order: order, previous: previous)
+				}.value
+				guard !Task.isCancelled else {
+					return
+				}
+				apply(snapshot)
+				try? await Task.sleep(for: publishInterval)
+			}
+			if !Task.isCancelled {
+				self?.publishTask = nil
+			}
+		}
+	}
+
+	func publishRoomListNow() {
+		publishTask?.cancel()
+		publishTask = nil
+		needsPublish = false
+		apply(RoomListSnapshot(entries: entries, spaces: spaces, order: roomListOrder, previous: roomList))
+	}
+
+	private var roomListOrder: RoomListOrder {
+		RoomListOrder(
+			alphabetical: preferences.bool(.alphabeticalOrder), pinFavorites: preferences.bool(.pinFavorites),
+			pinLowPriority: preferences.bool(.pinLowPriority)
+		)
+	}
+
+	private func apply(_ snapshot: RoomListSnapshot) {
+		if snapshot.isChanged {
+			roomList = snapshot.rooms
+		}
+		if snapshot.unreadCounts != unreadCounts {
+			unreadCounts = snapshot.unreadCounts
 		}
 	}
 
@@ -128,6 +166,12 @@ public final class StateStore {
 	// MARK: Applying changes
 
 	func applySync(_ sync: SyncComplete) {
+		let previousRoomCount = rooms.count
+		defer {
+			if rooms.count != previousRoomCount || !sync.leftRooms.isEmpty || sync.clearState {
+				roomsRevision += 1
+			}
+		}
 		if sync.clearState, !rooms.isEmpty {
 			clear()
 		} else if sync.isCatchup {
@@ -143,8 +187,10 @@ public final class StateStore {
 		}
 
 		// Global preferences affect how rooms are listed, so they have to be applied first.
+		if !sync.accountData.isEmpty {
+			accountData.merge(sync.accountData) { _, new in new }
+		}
 		for (type, content) in sync.accountData {
-			accountData[type] = content
 			cache(.accountData, type, .set(content))
 			if type == EventType.preferences {
 				preferences.setAccount(content)
@@ -256,7 +302,12 @@ public final class StateStore {
 			spaces.edges.keys.forEach { cache(.space, $0, .delete) }
 			accountData.keys.forEach { cache(.accountData, $0, .delete) }
 		}
+		publishTask?.cancel()
+		publishTask = nil
+		needsPublish = false
 		rooms = [:]
+		roomsRevision += 1
+		unreadCounts = [:]
 		invites = [:]
 		entries = [:]
 		roomList = []
