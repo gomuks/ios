@@ -25,6 +25,7 @@ final class RoomContext {
 	var replyTo: Event?
 	private(set) var editing: Event?
 	var attachment: Attachment?
+	let previews = PreviewDrafts()
 	var reactionTarget: Event?
 	var reasonPrompt: ReasonPrompt?
 	var wantsFocus = false
@@ -83,10 +84,12 @@ final class RoomContext {
 		editing = event
 		replyTo = nil
 		draft = event.localContent?.editSource ?? event.content["body"]?.string ?? ""
+		previews.reset(to: event.urlPreviews)
 		wantsFocus = true
 	}
 
 	func cancelEditing() {
+		previews.reset()
 		draft = draftBeforeEditing
 		editing = nil
 		saveDraft()

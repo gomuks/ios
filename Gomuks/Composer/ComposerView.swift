@@ -13,6 +13,7 @@ struct ComposerView: View {
 	@State private var isPickingFile = false
 	@State private var isUsingCamera = false
 	@State private var isPickingEmoji = false
+	@State private var recorder = VoiceRecorder()
 	@State private var lastTypingSent = Date.distantPast
 
 	private var client: Client { session.client }
@@ -27,6 +28,10 @@ struct ComposerView: View {
 			if case .ready = attachment.state { return true } else { return false }
 		}
 		return !context.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+	}
+
+	private var offersPreviews: Bool {
+		client.preferences.bool(.sendBundledURLPreviews, roomID: room.roomID)
 	}
 
 	private var hasPermission: Bool {
@@ -69,19 +74,30 @@ struct ComposerView: View {
 				context.wantsFocus = false
 			}
 		}
+		.onChange(of: context.draft, initial: true) { _, draft in context.previews.update(text: draft) }
 		.onChange(of: context.draft) { _, draft in updateTyping(isEmpty: draft.isEmpty) }
-		.onDisappear(perform: stopTyping)
+		.onDisappear {
+			stopTyping()
+			recorder.cancel()
+		}
 	}
 
 	private var composer: some View {
 		GlassEffectContainer(spacing: 8) {
 			HStack(alignment: .bottom, spacing: 8) {
-				if context.editing == nil {
+				if context.editing == nil, !recorder.isRecording {
 					attachmentMenu
 				}
 				VStack(alignment: .leading, spacing: 0) {
 					ComposerContextBar(context: context)
-					inputRow
+					if offersPreviews {
+						PreviewDraftBar(context: context)
+					}
+					if recorder.isRecording {
+						VoiceRecordingBar(recorder: recorder, finish: finishRecording)
+					} else {
+						inputRow
+					}
 				}
 				.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
 			}
@@ -125,6 +141,12 @@ struct ComposerView: View {
 				.accessibilityIdentifier("send")
 				.padding(5)
 				.transition(.scale.combined(with: .opacity))
+			} else if context.attachment == nil {
+				Button("Record voice message", systemImage: "mic", action: startRecording)
+					.labelStyle(.iconOnly)
+					.buttonStyle(.plain)
+					.foregroundStyle(.secondary)
+					.frame(width: 34, height: 44)
 			}
 		}
 		.padding(.trailing, canSend || isUploading || context.editing != nil ? 0 : 8)
@@ -153,9 +175,26 @@ struct ComposerView: View {
 
 	// MARK: Attachments
 
+	private func startRecording() {
+		session.perform {
+			try await recorder.start()
+			isFocused = false
+		}
+	}
+
+	private func finishRecording() {
+		if let file = recorder.finish() {
+			attach(file, isVoice: true)
+		}
+	}
+
 	private func attach(_ file: URL) {
+		attach(file, isVoice: false)
+	}
+
+	private func attach(_ file: URL, isVoice: Bool) {
 		context.attachment?.discard()
-		let attachment = Attachment(file: file)
+		let attachment = Attachment(file: file, isVoice: isVoice)
 		attachment.upload(with: client.connection, encrypt: room.meta.isEncrypted)
 		withAnimation { context.attachment = attachment }
 	}
@@ -208,6 +247,7 @@ struct ComposerView: View {
 		} else if let editing, MediaContent(editing.content) != nil {
 			baseContent = editing.content
 		}
+		let previews = offersPreviews || editing != nil ? context.previews.previews : []
 		let isAtBottom = context.isAtBottom
 
 		withAnimation(.snappy) {
@@ -219,13 +259,15 @@ struct ComposerView: View {
 			context.replyTo = nil
 			context.attachment?.discard()
 			context.attachment = nil
+			context.previews.reset()
 		}
 		stopTyping()
 		session.perform {
 			do {
 				try await client.sendMessage(
 					text, in: room, baseContent: baseContent, replyTo: replyTo, editing: editing,
-					threadRoot: context.threadRoot, lastThreadEvent: context.lastThreadEvent
+					threadRoot: context.threadRoot, lastThreadEvent: context.lastThreadEvent,
+					urlPreviews: previews
 				)
 				if !isAtBottom, editing == nil {
 					context.scrollToBottom()
@@ -305,7 +347,7 @@ private struct ComposerContextBar: View {
 	}
 }
 
-private struct CancelButton: View {
+struct CancelButton: View {
 	let action: () -> Void
 
 	var body: some View {
@@ -330,14 +372,14 @@ private struct AttachmentBar: View {
 				if let thumbnail {
 					Image(uiImage: thumbnail).resizable().scaledToFill()
 				} else {
-					Image(systemName: "doc.fill").foregroundStyle(.tint)
+					Image(systemName: attachment.isVoice ? "waveform" : "doc.fill").foregroundStyle(.tint)
 				}
 			}
 			.frame(width: 44, height: 44)
 			.background(.fill.tertiary)
 			.clipShape(.rect(cornerRadius: 8))
 			VStack(alignment: .leading, spacing: 3) {
-				Text(attachment.name).font(.caption.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+				Text(attachment.isVoice ? "Voice message" : attachment.name).font(.caption.weight(.semibold)).lineLimit(1).truncationMode(.middle)
 				switch attachment.state {
 				case .uploading(let progress):
 					ProgressView(value: progress)

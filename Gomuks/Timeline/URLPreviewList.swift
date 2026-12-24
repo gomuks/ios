@@ -7,7 +7,7 @@ struct URLPreviewList: View {
 	@Environment(Client.self) private var client
 
 	var body: some View {
-		let previews = (event.content["com.beeper.linkpreviews"] ?? event.content["m.url_previews"])?.array ?? []
+		let previews = event.urlPreviews
 		if !previews.isEmpty, client.preferences.bool(.renderURLPreviews, roomID: room.roomID) {
 			ForEach(Array(previews.enumerated()), id: \.offset) { _, preview in
 				URLPreviewView(preview: preview, showsImage: client.preferences.bool(.showMediaPreviews, roomID: room.roomID))
@@ -16,9 +16,16 @@ struct URLPreviewList: View {
 	}
 }
 
+extension Event {
+	var urlPreviews: [JSONValue] {
+		(content["m.url_previews"] ?? content["com.beeper.linkpreviews"])?.array ?? []
+	}
+}
+
 struct URLPreviewView: View {
 	let preview: JSONValue
 	let showsImage: Bool
+	var maxImageHeight = 240.0
 	@State private var isRevealed = false
 
 	private var image: ImageRequest? {
@@ -34,7 +41,9 @@ struct URLPreviewView: View {
 		if title != nil || image != nil {
 			VStack(alignment: .leading, spacing: 4) {
 				if let link, let url = URL(string: link) {
-					Link(title ?? link, destination: url).font(.subheadline.weight(.semibold)).lineLimit(2)
+					Link(destination: url) {
+						Text(title ?? link).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
+					}
 				} else if let title {
 					Text(title).font(.subheadline.weight(.semibold)).lineLimit(2)
 				}
@@ -71,7 +80,7 @@ struct URLPreviewView: View {
 			}
 		}
 		.aspectRatio(ratio, contentMode: .fit)
-		.frame(maxHeight: 240)
+		.frame(maxHeight: maxImageHeight)
 		.clipShape(.rect(cornerRadius: 8))
 	}
 }
