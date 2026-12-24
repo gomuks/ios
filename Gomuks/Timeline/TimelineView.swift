@@ -73,7 +73,7 @@ struct TimelineView: UIViewRepresentable {
 			configuration.showsSeparators = false
 			configuration.backgroundColor = .clear
 			let layout = UICollectionViewCompositionalLayout.list(using: configuration)
-			collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
+			collectionView = FlippedCollectionView(frame: .zero, collectionViewLayout: layout)
 			collectionView.transform = Self.flipped
 			collectionView.backgroundColor = .clear
 			collectionView.contentInsetAdjustmentBehavior = .never
@@ -88,6 +88,7 @@ struct TimelineView: UIViewRepresentable {
 				effect.isHidden = true
 			}
 			collectionView.keyboardDismissMode = .interactive
+			collectionView.alwaysBounceVertical = true
 			collectionView.allowsSelection = false
 			collectionView.delegate = self
 			collectionView.accessibilityIdentifier = "timeline"
@@ -399,6 +400,19 @@ struct TimelineView: UIViewRepresentable {
 			parameters.visiblePath = UIBezierPath(roundedRect: view.bounds, cornerRadius: 16)
 			let target = UIPreviewTarget(container: container, center: CGPoint(x: visible.midX, y: visible.midY))
 			return UITargetedPreview(view: view, parameters: parameters, target: target)
+		}
+	}
+
+	/// Sheets move along with drags that start at the top of a scroll view, which is the wrong direction in a flipped view.
+	///
+	/// There's no API for disabling that, so drags are made to start slightly away from the edge instead.
+	private final class FlippedCollectionView: UICollectionView {
+		override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+			let shouldBegin = super.gestureRecognizerShouldBegin(recognizer)
+			if shouldBegin, recognizer === panGestureRecognizer {
+				contentOffset.y = max(contentOffset.y, 1 - adjustedContentInset.top)
+			}
+			return shouldBegin
 		}
 	}
 
