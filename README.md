@@ -12,7 +12,12 @@ Self-signed certificates and custom CAs work as long as the root certificate is 
 in Settings → General → About → Certificate Trust Settings.
 
 ## Building
-Open `Gomuks.xcodeproj`, choose your team in the signing settings of the Gomuks target and run.
+Create `Local.xcconfig` in the root of the repository with your team ID, then open `Gomuks.xcodeproj` and run.
+Don't choose the team in Xcode's signing settings, as that would save it in the project file.
+
+```
+DEVELOPMENT_TEAM = ABCDE12345
+```
 
 ## Structure
 * `GomuksKit` is a Swift package with everything that doesn't depend on UIKit: the backend connection, state store,
