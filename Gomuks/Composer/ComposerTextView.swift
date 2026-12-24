@@ -24,6 +24,8 @@ struct ComposerTextView: UIViewRepresentable {
 		view.textContainer.lineFragmentPadding = 0
 		view.textContainerInset = UIEdgeInsets(top: 11, left: 16, bottom: 11, right: 4)
 		view.showsVerticalScrollIndicator = false
+		view.keyboardDismissMode = .interactive
+		view.alwaysBounceVertical = true
 		view.accessibilityIdentifier = "composer"
 		return view
 	}
