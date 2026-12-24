@@ -174,20 +174,40 @@ struct TimelineView: UIViewRepresentable {
 			} else {
 				applyKeepingPosition(snapshot)
 			}
+			Task { redrawVisibleCells() }
+		}
+
+		/// Content added to an existing cell stays invisible until the next layout pass if the cell grew,
+		/// as SwiftUI only draws the part that was visible before the update.
+		private func redrawVisibleCells() {
+			for cell in collectionView.visibleCells {
+				cell.contentView.setNeedsLayout()
+				cell.contentView.layoutIfNeeded()
+			}
 		}
 
 		private func applyKeepingPosition(_ snapshot: NSDiffableDataSourceSnapshot<Int, ItemID>) {
-			let anchor = collectionView.indexPathsForVisibleItems.min()
-			let anchorID = anchor.flatMap(dataSource.itemIdentifier)
-			let oldY = anchor.flatMap { collectionView.layoutAttributesForItem(at: $0) }?.frame.minY
-			dataSource.apply(snapshot, animatingDifferences: false)
-			collectionView.layoutIfNeeded()
-			guard let oldY, let indexPath = anchorID.flatMap(dataSource.indexPath),
-				let newY = collectionView.layoutAttributesForItem(at: indexPath)?.frame.minY, newY != oldY
-			else {
-				return
+			let top = collectionView.contentOffset.y + collectionView.contentInset.top
+			let anchor = collectionView.indexPathsForVisibleItems.sorted().first { indexPath in
+				(collectionView.layoutAttributesForItem(at: indexPath)?.frame.minY ?? 0) >= top
 			}
-			collectionView.contentOffset.y += newY - oldY
+			let anchorID = anchor.flatMap(dataSource.itemIdentifier)
+			let oldPosition = anchorID.flatMap(visiblePosition)
+			dataSource.apply(snapshot, animatingDifferences: false)
+			// Setting the offset can reveal cells whose heights aren't known yet, so one correction may not be enough.
+			for _ in 0..<3 {
+				collectionView.layoutIfNeeded()
+				guard let oldPosition, let position = anchorID.flatMap(visiblePosition), abs(position - oldPosition) >= 1 else {
+					return
+				}
+				collectionView.contentOffset.y += position - oldPosition
+			}
+		}
+
+		private func visiblePosition(of id: ItemID) -> Double? {
+			dataSource.indexPath(for: id)
+				.flatMap { collectionView.layoutAttributesForItem(at: $0) }
+				.map { $0.frame.minY - collectionView.contentOffset.y }
 		}
 
 		private var isAtBottom: Bool {
