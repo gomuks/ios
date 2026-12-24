@@ -60,7 +60,7 @@ private final class Delivery: @unchecked Sendable {
 			log.error("Failed to decrypt push: \(error)")
 			return
 		}
-		await MessageNotification.dismiss(payload.dismissals)
+		await MessageNotification.removeDismissed(by: payload)
 		guard let message = payload.message, let content = content.mutableCopy() as? UNMutableNotificationContent else {
 			return
 		}

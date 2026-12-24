@@ -42,12 +42,9 @@ public struct MessageNotification: Sendable, Hashable {
 		}
 	}
 
-	public static func dismiss(_ dismissals: [PushPayload.Dismissal]) async {
-		guard !dismissals.isEmpty else {
-			return
-		}
-		await removeDelivered { notification in
-			dismissals.contains { $0.applies(toMessageIn: notification.roomID, at: notification.timestamp) }
+	public static func removeDismissed(by payload: PushPayload) async {
+		if !payload.dismissedRooms.isEmpty {
+			await removeDelivered(where: payload.dismisses)
 		}
 	}
 }

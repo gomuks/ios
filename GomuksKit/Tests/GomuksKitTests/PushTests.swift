@@ -11,9 +11,7 @@ struct PushTests {
 		let payload = try PushPayload(userInfo: ["payload": Self.encrypted], key: Self.key)
 		#expect(payload.imageAuthToken == "token")
 		#expect(payload.unreadCount == 5)
-		#expect(payload.dismissals == [
-			.init(roomID: "!old:example.com", timestamp: 1_700_000_000_000), .init(roomID: "!older:example.com"),
-		])
+		#expect(payload.dismissedRooms == ["!old:example.com", "!older:example.com"])
 		let message = try #require(payload.message)
 		#expect(message.text == "Hello")
 		#expect(message.sender.name == "Alice")
@@ -40,12 +38,15 @@ struct PushTests {
 		#expect(message.text == "New message")
 	}
 
-	@Test func keepsMessagesNewerThanDismissal() {
-		let dismissal = PushPayload.Dismissal(roomID: "!a", timestamp: 100)
-		#expect(dismissal.applies(toMessageIn: "!a", at: 100))
-		#expect(!dismissal.applies(toMessageIn: "!a", at: 101))
-		#expect(!dismissal.applies(toMessageIn: "!b", at: 50))
-		#expect(PushPayload.Dismissal(roomID: "!a").applies(toMessageIn: "!a", at: 101))
+	@Test func keepsMessagesNewerThanDismissal() throws {
+		func notification(_ roomID: String, _ timestamp: Int) throws -> MessageNotification {
+			try #require(MessageNotification(userInfo: ["room_id": roomID, "event_id": "$a", "timestamp": timestamp]))
+		}
+		let payload = PushPayload(["timestamp": 100, "dismiss": [["room_id": "!a"]]])
+		#expect(payload.dismisses(try notification("!a", 100)))
+		#expect(!payload.dismisses(try notification("!a", 101)))
+		#expect(!payload.dismisses(try notification("!b", 50)))
+		#expect(PushPayload(["dismiss": [["room_id": "!a"]]]).dismisses(try notification("!a", 101)))
 	}
 
 	@Test @MainActor func remembersAccountPreferences() throws {

@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 		}
 		do {
 			let payload = try PushPayload(userInfo: userInfo, key: key)
-			await MessageNotification.dismiss(payload.dismissals)
+			await MessageNotification.removeDismissed(by: payload)
 			if let unreadCount = payload.unreadCount {
 				try await UNUserNotificationCenter.current().setBadgeCount(unreadCount)
 			}

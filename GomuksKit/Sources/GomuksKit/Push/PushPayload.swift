@@ -69,38 +69,24 @@ public struct PushPayload: Sendable, Hashable {
 		}
 	}
 
-	public struct Dismissal: Sendable, Hashable {
-		public let roomID: String
-		/// When the room was read. Background pushes may be delivered long after they were sent.
-		public let timestamp: Int?
-
-		public init(roomID: String, timestamp: Int? = nil) {
-			self.roomID = roomID
-			self.timestamp = timestamp
-		}
-
-		init?(_ json: JSONValue) {
-			guard let roomID = json["room_id"]?.string else {
-				return nil
-			}
-			self.init(roomID: roomID, timestamp: json["timestamp"]?.int)
-		}
-
-		func applies(toMessageIn roomID: String, at messageTimestamp: Int) -> Bool {
-			roomID == self.roomID && messageTimestamp <= timestamp ?? .max
-		}
-	}
-
 	public let message: Message?
-	public let dismissals: [Dismissal]
+	/// Rooms that had no unread messages when the push was sent.
+	public let dismissedRooms: Set<String>
+	public let timestamp: Int?
 	public let imageAuthToken: String?
 	public let unreadCount: Int?
 
 	init(_ json: JSONValue) {
 		message = json["messages"]?.array?.first.flatMap(Message.init)
-		dismissals = json["dismiss"]?.array?.compactMap(Dismissal.init) ?? []
+		dismissedRooms = Set(json["dismiss"]?.array?.compactMap { $0["room_id"]?.string } ?? [])
+		timestamp = json["timestamp"]?.int
 		imageAuthToken = json["image_auth"]?.nonEmptyString
 		unreadCount = json["unread_count"]?.int
+	}
+
+	/// Background pushes may be delivered long after they were sent, so newer messages must be kept.
+	func dismisses(_ notification: MessageNotification) -> Bool {
+		dismissedRooms.contains(notification.roomID) && notification.timestamp <= timestamp ?? .max
 	}
 
 	/// Decrypts the payload of a remote notification.
