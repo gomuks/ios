@@ -12,7 +12,7 @@ struct LocationView: View {
 
 	var body: some View {
 		if let location = GeoLocation(uri: event.content["geo_uri"]?.string) {
-			Button { openInMaps(location) } label: {
+			Button { open(location) } label: {
 				VStack(alignment: .leading, spacing: 6) {
 					MapSnapshot(location: location)
 					Label(description, systemImage: "mappin.and.ellipse").multilineTextAlignment(.leading)
@@ -23,6 +23,18 @@ struct LocationView: View {
 			.accessibilityHint("Opens in Maps")
 		} else {
 			Label(description, systemImage: "mappin.slash")
+		}
+	}
+
+	/// `openInMaps` only supports Apple Maps, while this scheme is handled by the default navigation app.
+	private func open(_ location: GeoLocation) {
+		guard let url = URL(string: "geo-navigation:///place?coordinate=\(location.latitude),\(location.longitude)") else {
+			return
+		}
+		UIApplication.shared.open(url) { isOpened in
+			if !isOpened {
+				openInMaps(location)
+			}
 		}
 	}
 
