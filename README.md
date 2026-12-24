@@ -1,0 +1,37 @@
+# gomuks iOS
+A native iOS and iPadOS frontend for [gomuks](https://github.com/gomuks/gomuks). It's a remote frontend like
+gomuks web, which means you need a gomuks backend running somewhere that the device can reach.
+
+## Requirements
+* A gomuks backend that has already been logged into Matrix and verified using another frontend.
+* iOS or iPadOS 26 or higher.
+* Xcode 27 for building.
+
+HTTPS is required except for `.local` domains, unqualified host names and IP addresses in the local network.
+Self-signed certificates and custom CAs work as long as the root certificate is installed on the device and enabled
+in Settings → General → About → Certificate Trust Settings.
+
+## Building
+Open `Gomuks.xcodeproj`, choose your team in the signing settings of the Gomuks target and run.
+
+## Structure
+* `GomuksKit` is a Swift package with everything that doesn't depend on UIKit: the backend connection, state store,
+  preferences, HTML parser and timeline logic. Its tests can be run on macOS with `swift test`.
+* `Gomuks` is the app itself. It's mostly SwiftUI, with a flipped `UICollectionView` for the timeline.
+* `GomuksUITests` walks through the app using a real backend and takes screenshots.
+
+### UI tests
+The tests log into a real backend and send messages to the room specified in the environment.
+
+```shell
+export TEST_RUNNER_GOMUKS_SERVER=https://gomuks.example.com
+export TEST_RUNNER_GOMUKS_USERNAME=user
+export TEST_RUNNER_GOMUKS_PASSWORD=password
+export TEST_RUNNER_GOMUKS_WRITE_ROOM='!room:example.com'
+export TEST_RUNNER_GOMUKS_ROOM_NAME='Test room'
+export TEST_RUNNER_GOMUKS_SCREENSHOT_DIR=/tmp/screenshots
+xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+```
+
+Debug builds block all commands that change something outside `GOMUKS_WRITE_ROOM` when it's set.
+Some tests expect specific messages to exist in the room.
