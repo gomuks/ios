@@ -79,6 +79,7 @@ struct EventRow: View {
 				}
 				EventBody(item: item, room: room)
 				if !item.isRedacted {
+					MessageButtonList(event: event, context: context)
 					URLPreviewList(event: event, room: room)
 				}
 				if let error = event.realSendError {

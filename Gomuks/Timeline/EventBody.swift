@@ -19,11 +19,11 @@ struct EventBody: View {
 				}
 			}
 		case .gallery:
-			GalleryBody(event: event, room: room)
+			GalleryView(event: event, room: room)
 		case .location:
-			LocationBody(event: event)
+			LocationView(event: event)
 		case .poll:
-			PollBody(event: event)
+			PollView(event: event, room: room)
 		case .redacted:
 			RedactedBody(event: event, room: room)
 		case .encrypted:
@@ -86,26 +86,6 @@ struct TextBody: View {
 	}
 }
 
-private struct GalleryBody: View {
-	let event: Event
-	let room: RoomStore
-
-	var body: some View {
-		let items = (event.content["items"] ?? event.content["itemtypes"])?.array ?? []
-		ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-			if let media = MediaContent(item) {
-				MediaMessageView(media: media, roomID: room.roomID)
-			} else {
-				Text("{ \"msgtype\": \"\((item["msgtype"] ?? item["itemtype"])?.string ?? "")\" }")
-					.font(.footnote.monospaced())
-			}
-		}
-		if event.content["body"]?.nonEmptyString != nil {
-			TextBody(event: event, room: room)
-		}
-	}
-}
-
 private struct RedactedBody: View {
 	let event: Event
 	let room: RoomStore
@@ -161,52 +141,5 @@ private struct EncryptedBody: View {
 		Label(description, systemImage: "lock")
 			.font(.subheadline)
 			.foregroundStyle(.secondary)
-	}
-}
-
-private struct LocationBody: View {
-	let event: Event
-
-	private var url: URL? {
-		let coordinates = event.content["geo_uri"]?.string?
-			.dropFirst("geo:".count).split(separator: ";").first?.split(separator: ",").compactMap { Double($0) }
-		guard let coordinates, coordinates.count >= 2, abs(coordinates[0]) <= 90, abs(coordinates[1]) <= 180 else {
-			return nil
-		}
-		return URL(string: "https://maps.apple.com/?ll=\(coordinates[0]),\(coordinates[1])&q=\(coordinates[0]),\(coordinates[1])")
-	}
-
-	var body: some View {
-		let description = event.content["org.matrix.msc3488.location"]?["description"]?.nonEmptyString
-			?? event.content["body"]?.nonEmptyString ?? "Location"
-		if let url {
-			Link(destination: url) {
-				Label(description, systemImage: "mappin.and.ellipse").multilineTextAlignment(.leading)
-			}
-		} else {
-			Label(description, systemImage: "mappin.slash")
-		}
-	}
-}
-
-private struct PollBody: View {
-	let event: Event
-
-	var body: some View {
-		let poll = event.content["org.matrix.msc3381.poll.start"] ?? event.content["m.poll"]
-		VStack(alignment: .leading, spacing: 6) {
-			Label(Self.text(poll?["question"]) ?? "Poll", systemImage: "chart.bar.xaxis").font(.headline)
-			ForEach(Array((poll?["answers"]?.array ?? []).enumerated()), id: \.offset) { _, answer in
-				Label(Self.text(answer) ?? "", systemImage: "circle")
-			}
-			Text("Voting in polls isn't supported yet").font(.caption).foregroundStyle(.secondary)
-		}
-		.padding(12)
-		.background(.fill.quaternary, in: .rect(cornerRadius: 12))
-	}
-
-	private static func text(_ content: JSONValue?) -> String? {
-		(content?["org.matrix.msc1767.text"] ?? content?["body"])?.nonEmptyString
-			?? content?["m.text"]?.array?.first?["body"]?.nonEmptyString
 	}
 }

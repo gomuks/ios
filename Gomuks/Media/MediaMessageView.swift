@@ -19,6 +19,8 @@ struct MediaMessageView: View {
 struct VisualMediaView: View {
 	let media: MediaContent
 	let roomID: String
+	/// Overrides the default size limit.
+	var maxSize: CGSize?
 
 	@Environment(Session.self) private var session
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -37,8 +39,8 @@ struct VisualMediaView: View {
 	}
 
 	private var size: CGSize {
-		let maxSize = horizontalSizeClass == .compact ? 340.0 : 480.0
-		return media.displaySize(fitting: CGSize(width: maxSize, height: maxSize))
+		let defaultLimit = horizontalSizeClass == .compact ? 340.0 : 480.0
+		return media.displaySize(fitting: maxSize ?? CGSize(width: defaultLimit, height: defaultLimit))
 	}
 
 	private var imageRequest: ImageRequest? {

@@ -170,6 +170,25 @@ struct MessageActions: ViewModifier {
 	func body(content: Content) -> some View {
 		content
 			.task(id: frequentCustomEmoji) { await session.loadReactionImages(frequentCustomEmoji) }
+			.sheet(item: $context.buttonPress) { press in
+				CommandForm(
+					invocation: CommandInvocation(press.command), room: context.room,
+					title: press.button.label.isEmpty ? "Press button" : press.button.label, preview: press.button.preview
+				) { invocation in
+					let (type, content) = press.button.press(invocation, on: press.event)
+					session.perform { try await session.client.sendEvent(type, content, in: context.room) }
+				}
+			}
+			.alert(
+				"Copy this text?",
+				isPresented: Binding { context.textToCopy != nil } set: { if !$0 { context.textToCopy = nil } },
+				presenting: context.textToCopy
+			) { text in
+				Button("Copy") { UIPasteboard.general.string = text }
+				Button("Cancel", role: .cancel) {}
+			} message: { text in
+				Text(text)
+			}
 			.sheet(item: $context.reactionTarget) { event in
 				EmojiPicker(room: context.room, allowsFreeform: true) { emoji in
 					session.perform {
