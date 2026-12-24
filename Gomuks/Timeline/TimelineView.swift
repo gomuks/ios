@@ -33,7 +33,7 @@ struct TimelineView: UIViewRepresentable {
 	}
 
 	@MainActor
-	final class Coordinator: NSObject, UICollectionViewDelegate {
+	final class Coordinator: NSObject, UICollectionViewDelegate, UIGestureRecognizerDelegate {
 		enum ItemID: Hashable {
 			case event(EventRowID)
 			case loadingIndicator
@@ -47,15 +47,9 @@ struct TimelineView: UIViewRepresentable {
 		private var items: [EventRowID: TimelineItem] = [:]
 		private var insets = EdgeInsets()
 		private var handledScrollRequest = 0
+		private var activeSwipe: (item: TimelineItem, state: ReplySwipe)?
 		var onReachStart: () -> Void = {}
 		var showsReceipts = true
-
-		private static let flippedReplyIcon = UIImage(systemName: "arrowshape.turn.up.left.fill").map { icon in
-			UIGraphicsImageRenderer(size: icon.size).image { renderer in
-				renderer.cgContext.concatenate(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: icon.size.height))
-				icon.withTintColor(.white).draw(at: .zero)
-			}.withRenderingMode(.alwaysOriginal)
-		}
 
 		private static let flipped = CGAffineTransform(scaleX: 1, y: -1)
 
@@ -69,7 +63,6 @@ struct TimelineView: UIViewRepresentable {
 			var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
 			configuration.showsSeparators = false
 			configuration.backgroundColor = .clear
-			configuration.trailingSwipeActionsConfigurationProvider = { [weak self] in self?.swipeActions(at: $0) }
 			let layout = UICollectionViewCompositionalLayout.list(using: configuration)
 			collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
 			collectionView.transform = Self.flipped
@@ -87,6 +80,9 @@ struct TimelineView: UIViewRepresentable {
 			collectionView.allowsSelection = false
 			collectionView.delegate = self
 			collectionView.accessibilityIdentifier = "timeline"
+			let swipeRecognizer = UIPanGestureRecognizer(target: self, action: #selector(handleSwipe))
+			swipeRecognizer.delegate = self
+			collectionView.addGestureRecognizer(swipeRecognizer)
 
 			let registration = UICollectionView.CellRegistration<StableCell, ItemID> { [weak self] cell, _, id in
 				self?.configure(cell, id)
@@ -110,8 +106,14 @@ struct TimelineView: UIViewRepresentable {
 				guard let item = items[rowID] else {
 					return
 				}
-				cell.contentConfiguration = UIHostingConfiguration {
+				cell.contentConfiguration = UIHostingConfiguration { [swipe = cell.swipe] in
 					EventRow(item: item, context: context, showsReceipts: showsReceipts)
+						.modifier(ReplySwipeEffect(swipe: swipe))
+						.accessibilityActions {
+							if EventMenu(item, context, session).canReply {
+								Button("Reply") { [context] in context.reply(to: item.event) }
+							}
+						}
 						.environment(session)
 						.environment(session.client)
 						.scaleEffect(y: -1)
@@ -270,19 +272,54 @@ struct TimelineView: UIViewRepresentable {
 			return items[rowID]
 		}
 
-		private func swipeActions(at indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-			guard let item = item(at: indexPath), EventMenu(item, context, session).canReply else {
-				return nil
+		// MARK: Swipe to reply
+
+		func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+			guard let recognizer = recognizer as? UIPanGestureRecognizer else {
+				return true
 			}
-			let action = UIContextualAction(style: .normal, title: nil) { [context] _, _, completion in
-				context.reply(to: item.event)
-				completion(true)
+			let velocity = recognizer.velocity(in: collectionView)
+			let location = recognizer.location(in: collectionView)
+			guard velocity.x < 0, abs(velocity.x) > abs(velocity.y) * 1.5, !isInHorizontalScrollView(location),
+				let indexPath = collectionView.indexPathForItem(at: location), let item = item(at: indexPath),
+				let cell = collectionView.cellForItem(at: indexPath) as? StableCell,
+				EventMenu(item, context, session).canReply
+			else {
+				return false
 			}
-			action.image = Self.flippedReplyIcon
-			action.accessibilityLabel = "Reply"
-			action.backgroundColor = .tintColor
-			return UISwipeActionsConfiguration(actions: [action])
+			activeSwipe = (item, cell.swipe)
+			return true
 		}
+
+		private func isInHorizontalScrollView(_ location: CGPoint) -> Bool {
+			var view = collectionView.hitTest(location, with: nil)
+			while let current = view, current !== collectionView {
+				if let scrollView = current as? UIScrollView, scrollView.contentSize.width > scrollView.bounds.width {
+					return true
+				}
+				view = current.superview
+			}
+			return false
+		}
+
+		@objc
+		private func handleSwipe(_ recognizer: UIPanGestureRecognizer) {
+			guard let activeSwipe else {
+				return
+			}
+			switch recognizer.state {
+			case .began, .changed:
+				activeSwipe.state.update(translation: recognizer.translation(in: collectionView).x)
+			default:
+				if recognizer.state == .ended, activeSwipe.state.isTriggered {
+					context.reply(to: activeSwipe.item.event)
+				}
+				activeSwipe.state.reset(animated: true)
+				self.activeSwipe = nil
+			}
+		}
+
+		// MARK: Context menu
 
 		func collectionView(
 			_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint
@@ -332,8 +369,15 @@ struct TimelineView: UIViewRepresentable {
 	/// SwiftUI content can be measured slightly differently on each layout pass due to pixel rounding,
 	/// which would make the collection view get stuck in a layout loop.
 	private final class StableCell: UICollectionViewListCell {
+		let swipe = ReplySwipe()
+
 		/// Rows would otherwise grow and shrink while scrolling past the edges of the screen.
 		override var safeAreaInsets: UIEdgeInsets { .zero }
+
+		override func prepareForReuse() {
+			super.prepareForReuse()
+			swipe.reset(animated: false)
+		}
 
 		override func preferredLayoutAttributesFitting(
 			_ attributes: UICollectionViewLayoutAttributes

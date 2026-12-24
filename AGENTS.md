@@ -61,7 +61,7 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 ## Pitfalls
 * The timeline is an upside-down `UICollectionView`, so the newest message is at index 0 and the top of the content is
   the bottom of the screen. Rows are flipped back inside SwiftUI. Flipping the cell's `contentView` instead causes
-  layout problems, and system features like scroll edge effects, swipe action icons and context menu previews need
+  layout problems, and system features like scroll edge effects and context menu previews need
   special handling.
 * `StableCell` and `redrawVisibleCells` in `TimelineView` work around UIKit and SwiftUI bugs: a crash from endless
   layout passes and new content in existing cells not being drawn. Don't remove them without testing both.
