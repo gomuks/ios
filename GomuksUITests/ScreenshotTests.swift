@@ -215,6 +215,65 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("preview-sent")
 	}
 
+	func testSendingReaction() throws {
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		let message = timeline.staticTexts["This is the reply"].firstMatch
+		for _ in 0..<8 where !message.isHittable {
+			timeline.swipeDown(velocity: .slow)
+		}
+		message.press(forDuration: 1)
+		app.buttons["❤️"].firstMatch.tap()
+		let reaction = timeline.buttons.matching(NSPredicate(format: "label CONTAINS '❤️'")).firstMatch
+		XCTAssertTrue(reaction.waitForExistence(timeout: 15))
+		sleep(3)
+		screenshot("reaction-sent")
+		reaction.tap()
+		XCTAssertTrue(reaction.waitForNonExistence(timeout: 15))
+	}
+
+	func testLogoutAndLogin() throws {
+		XCTAssertTrue(app.buttons["settings"].firstMatch.waitForExistence(timeout: 30))
+		app.buttons["settings"].firstMatch.tap()
+		let logOut = app.buttons["Log out"].firstMatch
+		for _ in 0..<4 where !logOut.isHittable {
+			app.swipeUp()
+		}
+		logOut.tap()
+		sleep(1)
+		screenshot("logout")
+		app.buttons.matching(identifier: "Log out").allElementsBoundByIndex.last?.tap()
+		let password = app.secureTextFields.firstMatch
+		XCTAssertTrue(password.waitForExistence(timeout: 10))
+		screenshot("login")
+		for (index, key) in ["GOMUKS_SERVER", "GOMUKS_USERNAME"].enumerated() {
+			let field = app.textFields.element(boundBy: index)
+			field.tap()
+			field.typeText(try XCTUnwrap(environment[key]))
+		}
+		password.tap()
+		password.typeText(try XCTUnwrap(environment["GOMUKS_PASSWORD"]) + "\n")
+		let room = app.staticTexts[try XCTUnwrap(environment["GOMUKS_ROOM_NAME"])].firstMatch
+		XCTAssertTrue(room.waitForExistence(timeout: 30))
+	}
+
+	func testSearch() throws {
+		try openRoom()
+		app.buttons["room-header"].firstMatch.tap()
+		app.staticTexts["Search messages"].firstMatch.tap()
+		let field = app.searchFields["Search messages"].firstMatch
+		XCTAssertTrue(field.waitForExistence(timeout: 5))
+		field.tap()
+		field.typeText("reply")
+		let result = app.staticTexts["This is the reply"].firstMatch
+		XCTAssertTrue(result.waitForExistence(timeout: 10))
+		screenshot("search")
+		result.press(forDuration: 1)
+		app.buttons["Go to Message"].firstMatch.tap()
+		sleep(1)
+		screenshot("search-jump")
+	}
+
 	func testLowBandwidthMode() throws {
 		XCTAssertTrue(app.buttons["settings"].firstMatch.waitForExistence(timeout: 30))
 		app.buttons["settings"].firstMatch.tap()
