@@ -6,6 +6,7 @@ struct RoomView: View {
 
 	@Environment(Session.self) private var session
 	@Environment(\.scenePhase) private var scenePhase
+	@State private var width = Double.infinity
 
 	private var room: RoomStore { context.room }
 	private var client: Client { session.client }
@@ -16,6 +17,7 @@ struct RoomView: View {
 				ComposerView(context: context)
 					.overlay(alignment: .topTrailing) { scrollToBottomButton }
 			}
+			.onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar { toolbar }
 			.modifier(MessageActions(context: context))
@@ -110,37 +112,44 @@ struct RoomView: View {
 		}
 	}
 
+	private var maxHeaderWidth: Double {
+		let buttonWidth = 74.0
+		return max(0, width - buttonWidth - (room.pinnedEvents.isEmpty ? 16 : buttonWidth))
+	}
+
 	@ToolbarContentBuilder
 	private var toolbar: some ToolbarContent {
 		ToolbarItem(placement: .principal) {
-			Button {
-				session.panel = .room(room.roomID)
-			} label: {
-				HStack(spacing: 8) {
-					AvatarView(room: room.meta, size: 32)
-					VStack(alignment: .leading, spacing: 0) {
-						HStack(spacing: 4) {
-							Text(room.meta.displayName).font(.headline).lineLimit(1)
-							if room.meta.isEncrypted {
-								Image(systemName: "lock.fill")
-									.font(.caption2)
+			WidthLimit(width: maxHeaderWidth) {
+				Button {
+					session.panel = .room(room.roomID)
+				} label: {
+					HStack(spacing: 8) {
+						AvatarView(room: room.meta, size: 32)
+						VStack(alignment: .leading, spacing: 0) {
+							HStack(spacing: 4) {
+								Text(room.meta.displayName).font(.headline).lineLimit(1)
+								if room.meta.isEncrypted {
+									Image(systemName: "lock.fill")
+										.font(.caption2)
+										.foregroundStyle(.secondary)
+										.accessibilityLabel("Encrypted")
+								}
+							}
+							if let topic = room.meta.topic {
+								Text(topic.split(separator: "\n").first.map(String.init) ?? "")
+									.font(.caption)
 									.foregroundStyle(.secondary)
-									.accessibilityLabel("Encrypted")
+									.lineLimit(1)
 							}
 						}
-						if let topic = room.meta.topic {
-							Text(topic.split(separator: "\n").first.map(String.init) ?? "")
-								.font(.caption)
-								.foregroundStyle(.secondary)
-								.lineLimit(1)
-						}
 					}
+					.contentShape(.rect)
 				}
-				.contentShape(.rect)
+				.buttonStyle(.plain)
+				.accessibilityHint("Opens room info")
+				.accessibilityIdentifier("room-header")
 			}
-			.buttonStyle(.plain)
-			.accessibilityHint("Opens room info")
-			.accessibilityIdentifier("room-header")
 		}
 		if !room.pinnedEvents.isEmpty {
 			ToolbarItem(placement: .primaryAction) {
@@ -149,6 +158,23 @@ struct RoomView: View {
 				}
 			}
 		}
+	}
+}
+
+/// Navigation bars ignore the available space and use the ideal width of the title after cancelling a back swipe.
+private struct WidthLimit: Layout {
+	let width: Double
+
+	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+		subviews.first?.sizeThatFits(limited(proposal)) ?? .zero
+	}
+
+	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+		subviews.first?.place(at: bounds.origin, proposal: limited(ProposedViewSize(bounds.size)))
+	}
+
+	private func limited(_ proposal: ProposedViewSize) -> ProposedViewSize {
+		ProposedViewSize(width: min(proposal.width ?? width, width), height: proposal.height)
 	}
 }
 
