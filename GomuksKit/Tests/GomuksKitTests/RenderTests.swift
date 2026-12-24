@@ -104,10 +104,16 @@ struct RenderTests {
 	}
 
 	@Test func calculatesMediaSize() throws {
-		let media = try #require(MediaContent([
-			"msgtype": "m.image", "body": "a.png", "url": "mxc://a/b", "info": ["w": 6400, "h": 4800],
-		]))
-		#expect(media.displaySize(maxWidth: 320) == CGSize(width: 320, height: 240))
+		func size(_ info: JSONValue) throws -> CGSize {
+			let media = try #require(MediaContent([
+				"msgtype": "m.image", "body": "a.png", "url": "mxc://a/b", "info": info,
+			]))
+			return media.displaySize(fitting: CGSize(width: 340, height: 340))
+		}
+		#expect(try size(["w": 6800, "h": 3400]) == CGSize(width: 340, height: 170))
+		#expect(try size(["w": 3400, "h": 6800]) == CGSize(width: 170, height: 340))
+		#expect(try size(["w": 128, "h": 128]) == CGSize(width: 128, height: 128))
+		#expect(try size([:]) == CGSize(width: 320, height: 240))
 	}
 
 	@Test func hasEmoji() {

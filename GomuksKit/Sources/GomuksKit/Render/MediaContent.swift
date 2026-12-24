@@ -66,11 +66,12 @@ public struct MediaContent: Sendable, Hashable {
 		}
 	}
 
-	/// The size the media should be displayed at, matching `calculateMediaSize` in gomuks web.
-	public func displaySize(maxWidth: Double) -> CGSize {
-		let container = CGSize(width: maxWidth, height: maxWidth * 3 / 4)
+	/// The size the media should be displayed at. The dimensions set by the sender are always trusted,
+	/// so that nothing has to move after the media is loaded.
+	public func displaySize(fitting container: CGSize) -> CGSize {
 		guard let width, let height else {
-			return container
+			let width = min(320, container.width)
+			return CGSize(width: width, height: width * 3 / 4)
 		}
 		let scale = min(1, container.width / width, container.height / height)
 		return CGSize(

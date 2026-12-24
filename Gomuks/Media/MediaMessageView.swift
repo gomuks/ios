@@ -21,6 +21,7 @@ struct VisualMediaView: View {
 	let roomID: String
 
 	@Environment(Session.self) private var session
+	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	@State private var isRevealed = false
 	@State private var isPlayingGIF = false
 	@State private var gifFailed = false
@@ -38,8 +39,8 @@ struct VisualMediaView: View {
 	}
 
 	private var size: CGSize {
-		let maxWidth = Double(session.preferences.int(.maxImageWidth, roomID: roomID))
-		return media.displaySize(maxWidth: media.kind == .video ? max(maxWidth, 320) : maxWidth)
+		let maxSize = horizontalSizeClass == .compact ? 340.0 : 480.0
+		return media.displaySize(fitting: CGSize(width: maxSize, height: maxSize))
 	}
 
 	private var imageRequest: ImageRequest? {
