@@ -24,6 +24,8 @@ public final class RoomStore: Identifiable {
 	public private(set) var meta: RoomMeta
 	/// Loaded timeline events from oldest to newest, followed by pending outgoing events.
 	public private(set) var timeline: [Event] = []
+	/// Shown instead of the live timeline after jumping to an old message.
+	public var detached: DetachedTimeline?
 	public private(set) var typing: [String] = []
 	public internal(set) var hasMoreHistory = true
 	public internal(set) var isPaginating = false
@@ -72,6 +74,11 @@ public final class RoomStore: Identifiable {
 	public func event(rowID: EventRowID) -> Event? {
 		_ = eventRevision
 		return eventsByRowID[rowID]
+	}
+
+	/// The events that should currently be shown in the main view of the room.
+	public var visibleTimeline: [Event] {
+		detached?.rowIDs.compactMap(event(rowID:)) ?? timeline
 	}
 
 	public func stateEvent(_ type: String, _ key: String = "") -> Event? {
@@ -297,6 +304,19 @@ public final class RoomStore: Identifiable {
 		eventRevision += 1
 	}
 
+	/// Saves events that may not be connected to the live timeline.
+	func applyDetached(events: [Event], related: [Event]) {
+		let live = Set(rows.map(\.eventRowID))
+		store(related.filter { eventsByRowID[$0.rowID] == nil } + events.compactMap { event in
+			guard !live.contains(event.rowID) else {
+				return nil
+			}
+			var event = event
+			event.timelineRowID = eventsByRowID[event.rowID]?.timelineRowID ?? event.timelineRowID
+			return event
+		})
+	}
+
 	func applyIfMissing(_ event: Event) {
 		if eventsByRowID[event.rowID] == nil {
 			apply(event)
@@ -483,7 +503,7 @@ public final class RoomStore: Identifiable {
 		return CachedRoom(roomID: roomID, meta: meta.updatedJSON, events: .array(events), state: state)
 	}
 
-	/// Drops everything except the data needed for the room list.
+	/// Drops everything except the data needed for the room list and the detached timeline.
 	func collectGarbage() {
 		var keep: [EventRowID: Event] = [:]
 		var newState: [String: [String: EventRowID]] = [:]
@@ -492,6 +512,9 @@ public final class RoomStore: Identifiable {
 				keep[rowID] = event
 				newState[type, default: [:]][key] = rowID
 			}
+		}
+		for rowID in detached?.rowIDs ?? [] {
+			keep[rowID] = eventsByRowID[rowID]
 		}
 		if let preview = eventsByRowID[meta.previewEventRowID] {
 			keep[preview.rowID] = preview

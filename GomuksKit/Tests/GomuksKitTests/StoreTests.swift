@@ -96,6 +96,32 @@ struct StoreTests {
 		#expect(texts() == ["first", "other", "sent", "output", "more output", "last", "third output"])
 	}
 
+	@Test func keepsDetachedTimelineSeparate() throws {
+		sync(["rooms": ["!a": [
+			"meta": meta("!a", name: "A", timestamp: 1), "events": [event(10, "live")],
+			"timeline": [["timeline_rowid": 10, "event_rowid": 10]],
+		]]])
+		let room = try #require(store.rooms["!a"])
+		let old = try (1...3).map { try #require(Event(event($0, "old \($0)"))) }
+		func texts() -> [String] { room.visibleTimeline.compactMap { $0.content["body"]?.string } }
+
+		room.applyDetached(events: old, related: [])
+		let detached = DetachedTimeline(rowIDs: [2], olderToken: "a", newerToken: "b")
+		detached.append([2, 3, 3])
+		detached.prepend([1, 2])
+		room.detached = detached
+		#expect(texts() == ["old 1", "old 2", "old 3"])
+		sync(["rooms": ["!a": [
+			"events": [event(11, "new")], "timeline": [["timeline_rowid": 11, "event_rowid": 11]],
+		]]])
+		#expect(texts() == ["old 1", "old 2", "old 3"])
+
+		room.collectGarbage()
+		#expect(texts() == ["old 1", "old 2", "old 3"])
+		room.detached = nil
+		#expect(texts() == [])
+	}
+
 	@Test func movesReceiptsForward() throws {
 		sync(["rooms": ["!a": [
 			"meta": meta("!a", name: "A", timestamp: 1),

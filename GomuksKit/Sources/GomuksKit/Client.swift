@@ -426,6 +426,107 @@ public final class Client {
 		)
 	}
 
+	/// Loads the messages around an event. Returns nil if the event is in the live timeline.
+	public func loadContext(of eventID: String, in room: RoomStore) async throws -> DetachedTimeline? {
+		try await loadHistory(room, maxPages: 1) { !room.timeline.isEmpty }
+		guard !room.timeline.contains(where: { $0.eventID == eventID }) else {
+			return nil
+		}
+		let response = try await request("get_event_context", [
+			"room_id": .string(room.roomID), "event_id": .string(eventID), "limit": 50,
+		])
+		guard let target = response["event"].flatMap(Event.init) else {
+			throw BackendError.invalidResponse
+		}
+		let before = await Self.parseEvents(response["before"])
+		let after = await Self.parseEvents(response["after"])
+		let events = before.reversed() + [target] + after
+		room.applyDetached(events: events, related: await Self.parseEvents(response["related_events"]))
+		return DetachedTimeline(
+			rowIDs: events.map(\.rowID), olderToken: response["start"]?.nonEmptyString,
+			newerToken: response["end"]?.nonEmptyString
+		)
+	}
+
+	public func loadOlder(_ detached: DetachedTimeline, in room: RoomStore) async throws {
+		guard let token = detached.olderToken, !detached.isLoadingOlder else {
+			return
+		}
+		detached.isLoadingOlder = true
+		defer { detached.isLoadingOlder = false }
+		let page = try await loadDetachedPage(room, since: token, direction: "b")
+		detached.prepend(page.rowIDs.reversed())
+		detached.olderToken = page.rowIDs.isEmpty ? nil : page.nextBatch
+	}
+
+	/// Loads newer messages, or switches back to the live timeline if there aren't any.
+	public func loadNewer(_ detached: DetachedTimeline, in room: RoomStore) async throws {
+		guard !detached.isLoadingNewer else {
+			return
+		}
+		detached.isLoadingNewer = true
+		defer { detached.isLoadingNewer = false }
+		if let token = detached.newerToken {
+			let page = try await loadDetachedPage(room, since: token, direction: "f")
+			detached.append(page.rowIDs)
+			detached.newerToken = page.rowIDs.isEmpty ? nil : page.nextBatch
+		}
+		guard detached.newerToken == nil else {
+			return
+		}
+		// The messages on the screen have to exist in the live timeline for the scroll position to be kept.
+		let oldestVisible = detached.rowIDs.suffix(40).first
+		try await loadHistory(room, maxPages: 3) { room.rows.contains { $0.eventRowID == oldestVisible } }
+		if room.detached === detached {
+			room.detached = nil
+		}
+	}
+
+	private func loadDetachedPage(
+		_ room: RoomStore, since: String, direction: String
+	) async throws -> (rowIDs: [EventRowID], nextBatch: String?) {
+		let response = try await request("paginate_manual", [
+			"room_id": .string(room.roomID), "since": .string(since), "direction": .string(direction), "limit": 50,
+		])
+		let events = await Self.parseEvents(response["events"])
+		room.applyDetached(events: events, related: await Self.parseEvents(response["related_events"]))
+		return (events.map(\.rowID), response["next_batch"]?.nonEmptyString)
+	}
+
+	private func loadHistory(_ room: RoomStore, maxPages: Int, until isDone: () -> Bool) async throws {
+		var pages = 0
+		while !isDone(), room.hasMoreHistory, pages < maxPages {
+			if room.isPaginating {
+				try await Task.sleep(for: .milliseconds(100))
+			} else {
+				pages += 1
+				try await loadMoreHistory(room)
+			}
+		}
+	}
+
+	/// Loads messages that caused a notification from newest to oldest.
+	public func loadNotifications(
+		_ type: UnreadType, in room: RoomStore?, before timestamp: Int? = nil
+	) async throws -> (events: [Event], nextTimestamp: Int?) {
+		let limit = 50
+		var params: [String: JSONValue] = [
+			"max_timestamp": .int(Int64(timestamp ?? Int(Date.now.timeIntervalSince1970 * 1000))),
+			"type": .int(Int64(type.rawValue)), "limit": .int(Int64(limit)),
+		]
+		params["room_id"] = (room?.roomID).map(JSONValue.string)
+		let response = try await request("get_mentions", .object(params))
+		let events = await Self.parseEvents(response["events"])
+		for event in await Self.parseEvents(response["related_events"]) + events {
+			store.rooms[event.roomID]?.applyIfMissing(event)
+			store.rooms[event.roomID]?.touch()
+		}
+		return (
+			events.filter { store.rooms[$0.roomID] != nil },
+			events.count < limit ? nil : events.last.map { $0.timestamp - 1 }
+		)
+	}
+
 	/// Loads the messages in a thread from oldest to newest.
 	public func loadThread(_ rootID: String, in room: RoomStore, since: String = "") async throws -> (
 		events: [String], nextBatch: String?
