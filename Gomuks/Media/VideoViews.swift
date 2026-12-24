@@ -140,16 +140,24 @@ struct ShareMediaButton: View {
 	}
 }
 
+extension UIApplication {
+	/// The view controller that can present other ones on top of everything that's currently visible.
+	var topViewController: UIViewController? {
+		let scene = connectedScenes.lazy.compactMap { $0 as? UIWindowScene }
+			.first { $0.activationState == .foregroundActive }
+		var top = scene?.keyWindow?.rootViewController
+		while let presented = top?.presentedViewController {
+			top = presented
+		}
+		return top
+	}
+}
+
 enum ShareSheet {
 	@MainActor
 	static func present(_ items: [Any]) {
-		let scene = UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }
-			.first { $0.activationState == .foregroundActive }
-		guard var presenter = scene?.keyWindow?.rootViewController else {
+		guard let presenter = UIApplication.shared.topViewController else {
 			return
-		}
-		while let presented = presenter.presentedViewController {
-			presenter = presented
 		}
 		let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
 		controller.popoverPresentationController?.sourceView = presenter.view

@@ -101,8 +101,17 @@ final class ScreenshotTests: XCTestCase {
 		sleep(3)
 		screenshot("image-inline")
 		image.tap()
-		sleep(8)
+		let closeButton = app.buttons["Close"].firstMatch
+		XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
+		sleep(3)
 		screenshot("image-preview")
+		app.images["img.png"].firstMatch.doubleTap()
+		sleep(1)
+		screenshot("image-zoomed")
+		app.images["img.png"].firstMatch.doubleTap()
+		sleep(1)
+		app.swipeDown()
+		XCTAssertTrue(closeButton.waitForNonExistence(timeout: 5))
 	}
 
 	func testMedia() throws {
@@ -307,6 +316,13 @@ final class ScreenshotTests: XCTestCase {
 		app.collectionViews.cells.firstMatch.tap()
 		sleep(3)
 		screenshot("user")
+		app.buttons["View avatar"].firstMatch.tap()
+		let avatar = app.images["avatar"].firstMatch
+		XCTAssertTrue(avatar.waitForExistence(timeout: 10))
+		sleep(1)
+		screenshot("avatar")
+		app.swipeUp()
+		XCTAssertTrue(avatar.waitForNonExistence(timeout: 5))
 		app.swipeUp()
 		sleep(1)
 		screenshot("user-2")

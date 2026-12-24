@@ -2,6 +2,7 @@ import CryptoKit
 import GomuksKit
 import ImageIO
 import UIKit
+import UniformTypeIdentifiers
 
 struct ImageRequest: Hashable, Sendable {
 	let uri: ContentURI
@@ -104,7 +105,11 @@ actor MediaLoader {
 		let file = try await file(uri, isEncrypted: media.isEncrypted)
 		let directory = URL.temporaryDirectory.appending(path: "export/\(file.lastPathComponent)")
 		try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-		let destination = directory.appending(path: media.safeFilename)
+		var destination = directory.appending(path: media.safeFilename)
+		if destination.pathExtension.isEmpty, let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+			let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }) {
+			destination.appendPathExtension(for: type)
+		}
 		if !FileManager.default.fileExists(atPath: destination.path) {
 			try FileManager.default.copyItem(at: file, to: destination)
 		}

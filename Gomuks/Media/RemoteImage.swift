@@ -57,8 +57,8 @@ private struct AnimatedImage: UIViewRepresentable {
 	let firstFrame: UIImage
 	let contentMode: ContentMode
 
-	func makeUIView(context: Context) -> AnimationView {
-		let view = AnimationView()
+	func makeUIView(context: Context) -> AnimatedImageView {
+		let view = AnimatedImageView()
 		view.clipsToBounds = true
 		view.setContentHuggingPriority(.defaultLow, for: .horizontal)
 		view.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -67,12 +67,12 @@ private struct AnimatedImage: UIViewRepresentable {
 		return view
 	}
 
-	func updateUIView(_ view: AnimationView, context: Context) {
+	func updateUIView(_ view: AnimatedImageView, context: Context) {
 		view.contentMode = contentMode == .fill ? .scaleAspectFill : .scaleAspectFit
-		view.show(data, firstFrame: firstFrame)
+		view.show(LoadedImage(image: firstFrame, animationData: data))
 	}
 
-	func sizeThatFits(_ proposal: ProposedViewSize, uiView: AnimationView, context: Context) -> CGSize? {
+	func sizeThatFits(_ proposal: ProposedViewSize, uiView: AnimatedImageView, context: Context) -> CGSize? {
 		let size = proposal.replacingUnspecifiedDimensions(by: firstFrame.size)
 		guard contentMode == .fit, firstFrame.size.width > 0, firstFrame.size.height > 0 else {
 			return size
@@ -80,39 +80,39 @@ private struct AnimatedImage: UIViewRepresentable {
 		let scale = min(size.width / firstFrame.size.width, size.height / firstFrame.size.height)
 		return CGSize(width: firstFrame.size.width * scale, height: firstFrame.size.height * scale)
 	}
+}
 
-	final class AnimationView: UIImageView {
-		private var data: Data?
-		private var generation = 0
+final class AnimatedImageView: UIImageView {
+	private var data: Data?
+	private var generation = 0
 
-		func show(_ data: Data, firstFrame: UIImage) {
-			guard self.data != data else {
-				return
-			}
-			self.data = data
-			image = firstFrame
-			restart()
+	func show(_ loaded: LoadedImage) {
+		guard loaded.animationData == nil || data != loaded.animationData else {
+			return
 		}
+		data = loaded.animationData
+		image = loaded.image
+		restart()
+	}
 
-		override func didMoveToWindow() {
-			super.didMoveToWindow()
-			restart()
+	override func didMoveToWindow() {
+		super.didMoveToWindow()
+		restart()
+	}
+
+	private func restart() {
+		generation += 1
+		guard window != nil, let data, !UIAccessibility.isReduceMotionEnabled else {
+			return
 		}
-
-		private func restart() {
-			generation += 1
-			guard window != nil, let data, !UIAccessibility.isReduceMotionEnabled else {
-				return
-			}
-			let current = generation
-			CGAnimateImageDataWithBlock(data as CFData, nil) { [weak self] _, frame, stop in
-				MainActor.assumeIsolated {
-					guard let self, self.generation == current else {
-						stop.pointee = true
-						return
-					}
-					self.image = UIImage(cgImage: frame)
+		let current = generation
+		CGAnimateImageDataWithBlock(data as CFData, nil) { [weak self] _, frame, stop in
+			MainActor.assumeIsolated {
+				guard let self, self.generation == current else {
+					stop.pointee = true
+					return
 				}
+				self.image = UIImage(cgImage: frame)
 			}
 		}
 	}

@@ -1,5 +1,14 @@
 import Foundation
 
+extension MemberProfile {
+	public var avatarMedia: MediaContent? {
+		avatarURL.flatMap { url in
+			let source: [String: JSONValue] = avatarIsEncrypted ? ["file": ["url": .string(url)]] : ["url": .string(url)]
+			return MediaContent(.object(source.merging(["msgtype": "m.image", "body": "avatar"]) { old, _ in old }))
+		}
+	}
+}
+
 public struct MediaContent: Sendable, Hashable {
 	public enum Kind: Sendable, Hashable {
 		case image, video, audio, voice, file

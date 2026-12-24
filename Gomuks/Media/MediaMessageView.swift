@@ -25,8 +25,6 @@ struct VisualMediaView: View {
 	@State private var isRevealed = false
 	@State private var isPlayingGIF = false
 	@State private var gifFailed = false
-	@State private var isOpening = false
-	@State private var preview: URL?
 	@State private var video: PlayableVideo?
 
 	private struct PlayableVideo: Identifiable {
@@ -74,7 +72,6 @@ struct VisualMediaView: View {
 		.buttonStyle(.plain)
 		.disabled(media.uri == nil)
 		.accessibilityLabel(media.filename)
-		.quickLookPreview($preview)
 		.fullScreenCover(item: $video) { FullScreenVideo(media: media, url: $0.url) }
 	}
 
@@ -116,11 +113,7 @@ struct VisualMediaView: View {
 			}
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
 		}
-		if isOpening {
-			ProgressView()
-				.padding(12)
-				.background(.regularMaterial, in: .circle)
-		} else if media.kind == .video, !shouldPlayGIF {
+		if media.kind == .video, !shouldPlayGIF {
 			Group {
 				if media.isGIF, !gifFailed {
 					Text("GIF").font(.headline)
@@ -153,11 +146,7 @@ struct VisualMediaView: View {
 			session.audio.stop()
 			video = PlayableVideo(url: session.client.playableMediaURL(uri, isEncrypted: media.isEncrypted))
 		} else {
-			isOpening = true
-			session.perform {
-				defer { isOpening = false }
-				preview = try await session.media.exportFile(media)
-			}
+			ImageViewer.present(media, session: session)
 		}
 	}
 }

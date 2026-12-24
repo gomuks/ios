@@ -18,7 +18,16 @@ struct UserView: View {
 		List {
 			Section {
 				VStack(spacing: 8) {
-					AvatarView(userID: userID, profile: displayed, size: 112)
+					Button {
+						if let avatar = displayed?.avatarMedia {
+							ImageViewer.present(avatar, session: session)
+						}
+					} label: {
+						AvatarView(userID: userID, profile: displayed, size: 112)
+					}
+					.buttonStyle(.plain)
+					.disabled(displayed?.avatarURL == nil)
+					.accessibilityLabel("View avatar")
 					Text(MatrixID.displayName(userID, displayed)).font(.title2.bold()).multilineTextAlignment(.center)
 					Text(userID).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
 				}
