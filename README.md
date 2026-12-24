@@ -22,6 +22,14 @@ Don't choose the team in Xcode's signing settings, as that would save it in the 
 DEVELOPMENT_TEAM = ABCDE12345
 ```
 
+### TestFlight
+GitLab CI uploads tags to TestFlight automatically, and commits on the main branch when the `testflight` job is started
+manually. It needs a macOS runner with Xcode and the following variables:
+
+* `APPLE_API_KEY_PATH`: App Store Connect API key with the Admin role, as a file variable.
+* `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`: identifiers of the key.
+* `APPLE_TEAM_ID`: the developer team ID.
+
 ## Structure
 * `GomuksKit` is a Swift package with everything that doesn't depend on UIKit: the backend connection, state store,
   preferences, HTML parser and timeline logic. Its tests can be run on macOS with `swift test`.
