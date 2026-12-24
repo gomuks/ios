@@ -146,8 +146,9 @@ struct InlineText: View {
 		if style.isPill, let link = style.link {
 			let identifier = MatrixURI(link)?.identifier ?? ""
 			string.foregroundColor = identifier == session.client.userID ? .white : .sender(identifier)
-			return Text(string).customAttribute(PillAttribute(
-				color: identifier == session.client.userID ? .red : .sender(identifier).opacity(0.15)
+			let padding = AttributedString("\u{a0}")
+			return Text(padding + string + padding).customAttribute(PillAttribute(
+				link: link, color: identifier == session.client.userID ? .red : .sender(identifier).opacity(0.15)
 			))
 		}
 		return Text(string)
@@ -170,6 +171,8 @@ struct InlineText: View {
 }
 
 private struct PillAttribute: TextAttribute {
+	/// Distinguishes pills that are directly next to each other.
+	let link: URL
 	let color: Color
 }
 
@@ -217,6 +220,25 @@ extension Text.Layout.Line {
 		}
 		return bounds
 	}
+
+	/// Mentions in this line. Names with multiple words consist of multiple runs.
+	fileprivate var pills: [(pill: PillAttribute, bounds: CGRect)] {
+		var pills: [(pill: PillAttribute, bounds: CGRect)] = []
+		var previous: URL?
+		for run in self {
+			let pill = run[SpoilerAttribute.self] == nil ? run[PillAttribute.self] : nil
+			if let pill {
+				let bounds = run.typographicBounds.rect
+				if pill.link == previous, let last = pills.popLast() {
+					pills.append((pill, last.bounds.union(bounds)))
+				} else {
+					pills.append((pill, bounds))
+				}
+			}
+			previous = pill?.link
+		}
+		return pills
+	}
 }
 
 /// Draws backgrounds for mentions and leaves out hidden spoilers.
@@ -225,16 +247,15 @@ private struct DecoratedTextRenderer: TextRenderer {
 
 	func draw(layout: Text.Layout, in context: inout GraphicsContext) {
 		for line in layout {
+			for (pill, bounds) in line.pills {
+				context.fill(
+					Path(roundedRect: bounds.insetBy(dx: -1.5, dy: 0), cornerRadius: bounds.height / 2),
+					with: .color(pill.color)
+				)
+			}
 			for run in line {
 				guard run[SpoilerAttribute.self] == nil else {
 					continue
-				}
-				if let pill = run[PillAttribute.self] {
-					let bounds = run.typographicBounds.rect
-					context.fill(
-						Path(roundedRect: bounds.insetBy(dx: -2, dy: 0), cornerRadius: bounds.height / 2),
-						with: .color(pill.color)
-					)
 				}
 				context.draw(run)
 			}
