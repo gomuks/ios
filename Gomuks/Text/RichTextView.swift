@@ -1,0 +1,236 @@
+import GomuksKit
+import SwiftUI
+
+/// Renders a formatted message with native views.
+struct RichTextView: View {
+	let text: RichText
+	var roomID: String?
+	var bigEmoji = false
+
+	@State private var revealedSpoilers: Set<Int> = []
+	@Environment(Session.self) private var session
+	@Environment(\.openURL) private var openURL
+
+	var body: some View {
+		BlockList(blocks: text.blocks)
+			.environment(\.richTextOptions, RichTextOptions(
+				roomID: roomID, revealedSpoilers: revealedSpoilers,
+				showsImages: session.preferences.bool(.showInlineImages, roomID: roomID),
+				bigEmoji: bigEmoji
+			))
+			.environment(\.openURL, OpenURLAction { url in
+				if let spoiler = SpoilerLink.index(url) {
+					withAnimation { _ = revealedSpoilers.insert(spoiler) }
+					return .handled
+				} else if session.panel == nil, session.open(url, from: roomID) {
+					return .handled
+				}
+				openURL(url)
+				return .handled
+			})
+	}
+}
+
+struct RichTextOptions: Equatable {
+	var roomID: String?
+	var revealedSpoilers: Set<Int> = []
+	var showsImages = true
+	var bigEmoji = false
+}
+
+extension EnvironmentValues {
+	@Entry var richTextOptions = RichTextOptions()
+}
+
+enum SpoilerLink {
+	static func url(_ index: Int) -> URL? { URL(string: "gomuks-spoiler:\(index)") }
+
+	static func index(_ url: URL) -> Int? {
+		url.scheme == "gomuks-spoiler" ? Int(url.absoluteString.dropFirst("gomuks-spoiler:".count)) : nil
+	}
+}
+
+private struct BlockList: View {
+	let blocks: [RichBlock]
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 6) {
+			ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+				BlockView(block: block)
+			}
+		}
+	}
+}
+
+private struct BlockView: View {
+	let block: RichBlock
+
+	var body: some View {
+		switch block {
+		case .paragraph(let content):
+			InlineText(content: content)
+		case .heading(let level, let content):
+			InlineText(content: content, font: Self.headingFont(level))
+				.accessibilityAddTraits(.isHeader)
+		case .quote(let blocks):
+			BlockList(blocks: blocks)
+				.foregroundStyle(.secondary)
+				.padding(.leading, 11)
+				.overlay(alignment: .leading) {
+					Capsule().fill(.tertiary).frame(width: 3)
+				}
+		case .list(let items):
+			ListView(items: items)
+		case .code(let tokens):
+			CodeBlock(tokens: tokens)
+		case .table(let rows):
+			TableView(rows: rows)
+		case .rule:
+			Divider()
+		case .details(let summary, let content):
+			DisclosureGroup {
+				BlockList(blocks: content)
+					.frame(maxWidth: .infinity, alignment: .leading)
+			} label: {
+				InlineText(content: summary)
+			}
+			.fixedSize(horizontal: false, vertical: true)
+		case .math(let source):
+			ScrollView(.horizontal) {
+				Text(source).font(.body.monospaced())
+			}
+			.scrollIndicators(.hidden)
+		case .image(let image):
+			InlineMediaView(image: image)
+		}
+	}
+
+	private static func headingFont(_ level: Int) -> Font {
+		switch level {
+		case 1: .title.bold()
+		case 2: .title2.bold()
+		case 3: .title3.bold()
+		default: .headline
+		}
+	}
+}
+
+private struct ListView: View {
+	let items: [ListItem]
+
+	var body: some View {
+		Grid(alignment: .topLeading, horizontalSpacing: 6, verticalSpacing: 4) {
+			ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+				GridRow {
+					marker(item)
+						.gridColumnAlignment(.trailing)
+					BlockList(blocks: item.content)
+				}
+			}
+		}
+	}
+
+	@ViewBuilder
+	private func marker(_ item: ListItem) -> some View {
+		if let isChecked = item.isChecked {
+			Image(systemName: isChecked ? "checkmark.square.fill" : "square")
+				.foregroundStyle(isChecked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+				.accessibilityLabel(isChecked ? "Checked" : "Unchecked")
+		} else if let number = item.number {
+			Text("\(number).").monospacedDigit().foregroundStyle(.secondary)
+		} else {
+			Text("•").foregroundStyle(.secondary)
+		}
+	}
+}
+
+private struct TableView: View {
+	let rows: [[TableCell]]
+
+	var body: some View {
+		ScrollView(.horizontal) {
+			Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+				ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+					if index > 0 {
+						Divider().gridCellUnsizedAxes(.horizontal)
+					}
+					GridRow {
+						ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+							InlineText(content: cell.content)
+								.frame(maxWidth: 240, alignment: .leading)
+								.fixedSize(horizontal: true, vertical: false)
+								.padding(.horizontal, 10)
+								.padding(.vertical, 6)
+						}
+					}
+				}
+			}
+			.clipShape(.rect(cornerRadius: 8))
+			.overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
+		}
+		.scrollIndicators(.hidden)
+	}
+}
+
+private struct CodeBlock: View {
+	let tokens: [CodeToken]
+	@Environment(Session.self) private var session
+	@Environment(\.richTextOptions) private var options
+	@Environment(\.colorScheme) private var colorScheme
+
+	var body: some View {
+		let theme = session.codeThemes.theme(
+			session.preferences.string(.codeBlockTheme, roomID: options.roomID), colorScheme
+		)
+		let text = Text(Self.highlight(tokens, theme)).font(.callout.monospaced())
+		Group {
+			if session.preferences.bool(.codeBlockLineWrap, roomID: options.roomID) {
+				text
+					.padding(10)
+					.frame(maxWidth: .infinity, alignment: .leading)
+			} else {
+				ScrollView(.horizontal) {
+					text.fixedSize().padding(10)
+				}
+				.scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+			}
+		}
+		.background(theme?.base.backgroundColor.map(Color.init(rgb:)) ?? Color(uiColor: .secondarySystemBackground))
+		.clipShape(.rect(cornerRadius: 8))
+	}
+
+	private static func highlight(_ tokens: [CodeToken], _ theme: CodeTheme?) -> AttributedString {
+		tokens.reduce(into: AttributedString()) { output, token in
+			var part = AttributedString(token.text)
+			let style = theme?.style(for: token.kind)
+			if let color = style?.color ?? theme?.base.color {
+				part.foregroundColor = Color(rgb: color)
+			}
+			if let style {
+				part.inlinePresentationIntent = [
+					style.isBold ? .stronglyEmphasized : [], style.isItalic ? .emphasized : [],
+				]
+				part.underlineStyle = style.isUnderlined ? .single : nil
+			}
+			output += part
+		}
+	}
+}
+
+private struct InlineMediaView: View {
+	let image: InlineImage
+	@Environment(\.richTextOptions) private var options
+
+	var body: some View {
+		if options.showsImages {
+			RemoteImage(request: ImageRequest(uri: image.uri)) { _ in
+				RoundedRectangle(cornerRadius: 8).fill(.quaternary)
+			}
+			.frame(maxWidth: image.size?.width ?? 320, maxHeight: image.size?.height ?? 240, alignment: .leading)
+			.aspectRatio(image.size.map { $0.width / $0.height }, contentMode: .fit)
+			.accessibilityLabel(image.alt)
+		} else {
+			Text(image.alt)
+		}
+	}
+}
