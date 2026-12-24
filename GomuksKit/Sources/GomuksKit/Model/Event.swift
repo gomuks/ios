@@ -1,0 +1,176 @@
+import Foundation
+
+public typealias EventRowID = Int
+public typealias TimelineRowID = Int
+
+public struct UnreadType: OptionSet, Sendable, Hashable {
+	public let rawValue: Int
+	public init(rawValue: Int) { self.rawValue = rawValue }
+
+	public static let normal = UnreadType(rawValue: 1)
+	public static let notify = UnreadType(rawValue: 2)
+	public static let highlight = UnreadType(rawValue: 4)
+	public static let sound = UnreadType(rawValue: 8)
+}
+
+public struct LocalContent: Sendable, Hashable {
+	public var sanitizedHTML: String?
+	public var previewText: String?
+	public var editSource: String?
+	public var wasPlaintext = false
+	public var bigEmoji = false
+
+	public init(sanitizedHTML: String? = nil) {
+		self.sanitizedHTML = sanitizedHTML
+	}
+
+	init(_ json: JSONValue) {
+		sanitizedHTML = json["sanitized_html"]?.nonEmptyString
+		previewText = json["preview_text"]?.nonEmptyString
+		editSource = json["edit_source"]?.nonEmptyString
+		wasPlaintext = json["was_plaintext"]?.bool ?? false
+		bigEmoji = json["big_emoji"]?.bool ?? false
+	}
+}
+
+public struct Event: Sendable, Identifiable {
+	public static let unsentTimelineRowIDBase = 1_000_000_000_000_000
+
+	public let rowID: EventRowID
+	public var timelineRowID: TimelineRowID
+	public let roomID: String
+	public let eventID: String
+	public let sender: String
+	/// The decrypted type for encrypted events.
+	public let type: String
+	public let stateKey: String?
+	public let timestamp: Int
+
+	/// The decrypted and edited content.
+	public var content: JSONValue
+	public var localContent: LocalContent?
+	public let unsigned: JSONValue
+	public let transactionID: String?
+	public let redactedBy: String?
+	public let relatesTo: String?
+	public let relationType: String?
+	public let decryptionError: String?
+	public let sendError: String?
+	public let reactions: [String: Int]
+	public let ownReactions: [String: [String]]
+	public let lastEditRowID: EventRowID?
+	public let unreadType: UnreadType
+
+	/// The event as it was received from the backend.
+	public let raw: JSONValue
+	public let isEncrypted: Bool
+	public var isPending = false
+	public var isViewingRedacted = false
+	public var originalContent: JSONValue?
+	public var originalLocalContent: LocalContent?
+	public var lastEditTimestamp: Int?
+	public var lastEditDecryptionError: String?
+	/// Bumped every time the event changes in the store, so that views can cheaply check for changes.
+	public var revision = 0
+
+	public var id: EventRowID { rowID }
+
+	public init?(_ json: JSONValue) {
+		guard
+			let rowID = json["rowid"]?.int,
+			let eventID = json["event_id"]?.string,
+			let sender = json["sender"]?.string,
+			let type = json["type"]?.string
+		else {
+			return nil
+		}
+		raw = json
+		self.rowID = rowID
+		self.eventID = eventID
+		self.sender = sender
+		timelineRowID = json["timeline_rowid"]?.int ?? 0
+		roomID = json["room_id"]?.string ?? ""
+		stateKey = json["state_key"]?.string
+		timestamp = json["timestamp"]?.int ?? 0
+		if type == EventType.encrypted, let decrypted = json["decrypted"] {
+			isEncrypted = true
+			self.type = json["decrypted_type"]?.string ?? ""
+			content = decrypted
+		} else {
+			isEncrypted = false
+			self.type = type
+			content = json["content"] ?? .object([:])
+		}
+		localContent = json["local_content"].map(LocalContent.init)
+		unsigned = json["unsigned"] ?? .object([:])
+		transactionID = json["transaction_id"]?.nonEmptyString
+		redactedBy = json["redacted_by"]?.nonEmptyString
+		relatesTo = json["relates_to"]?.nonEmptyString
+		relationType = json["relation_type"]?.nonEmptyString
+		decryptionError = json["decryption_error"]?.nonEmptyString
+		sendError = json["send_error"]?.nonEmptyString
+		reactions = json["reactions"]?.object?.compactMapValues(\.int) ?? [:]
+		ownReactions = json["own_reactions"]?.object?.mapValues(\.stringArray) ?? [:]
+		lastEditRowID = json["last_edit_rowid"]?.int.flatMap { $0 == 0 ? nil : $0 }
+		unreadType = UnreadType(rawValue: json["unread_type"]?.int ?? 0)
+	}
+
+	public var date: Date { Date(timeIntervalSince1970: Double(timestamp) / 1000) }
+	public var messageType: String? { content["msgtype"]?.string }
+	public var previousContent: JSONValue? { unsigned["prev_content"] }
+
+	public var relation: JSONValue? {
+		(originalContent ?? content)["m.relates_to"]
+	}
+
+	public var replyTo: String? {
+		relation?["m.in_reply_to"]?["event_id"]?.string.flatMap { $0.hasPrefix("$") ? $0 : nil }
+	}
+
+	public var threadRoot: String? {
+		guard relation?["rel_type"]?.string == "m.thread", let id = relation?["event_id"]?.string, id.hasPrefix("$") else {
+			return nil
+		}
+		return id
+	}
+
+	public var isFallbackReply: Bool {
+		relation?["is_falling_back"]?.bool ?? false
+	}
+
+	/// True until the homeserver has accepted the event.
+	public var isLocalEcho: Bool { eventID.hasPrefix("~") }
+
+	public var realSendError: String? {
+		sendError == "not sent" ? nil : sendError
+	}
+
+	public var isSoftFailed: Bool {
+		unsigned["io.element.synapse.soft_failed"]?.bool ?? false
+			|| unsigned["io.element.synapse.policy_server_spammy"]?.bool ?? false
+	}
+
+	mutating func applyEdit(_ edit: Event) {
+		originalContent = originalContent ?? content
+		originalLocalContent = originalLocalContent ?? localContent
+		content = edit.content["m.new_content"] ?? edit.content
+		localContent = edit.localContent
+		lastEditTimestamp = edit.timestamp
+		lastEditDecryptionError = edit.decryptionError
+	}
+}
+
+public enum EventType {
+	public static let message = "m.room.message"
+	public static let encrypted = "m.room.encrypted"
+	public static let sticker = "m.sticker"
+	public static let reaction = "m.reaction"
+	public static let member = "m.room.member"
+	public static let create = "m.room.create"
+	public static let powerLevels = "m.room.power_levels"
+	public static let pinnedEvents = "m.room.pinned_events"
+	public static let redaction = "m.room.redaction"
+	public static let pollStart = "org.matrix.msc3381.poll.start"
+	public static let tag = "m.tag"
+	public static let preferences = "fi.mau.gomuks.preferences"
+}

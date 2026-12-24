@@ -1,0 +1,202 @@
+import Foundation
+import Testing
+@testable import GomuksKit
+
+@MainActor
+struct StoreTests {
+	private let store: StateStore
+	private let preferences: PreferenceStore
+	private let defaults: UserDefaults
+
+	init() throws {
+		let suite = "test-\(UUID().uuidString)"
+		defaults = try #require(UserDefaults(suiteName: suite))
+		defaults.removePersistentDomain(forName: suite)
+		preferences = PreferenceStore(defaults: defaults)
+		store = StateStore(preferences: preferences)
+		store.userID = "@me:example.com"
+	}
+
+	private func meta(_ id: String, name: String, timestamp: Int, _ extra: [String: JSONValue] = [:]) -> JSONValue {
+		JSONValue.object([
+			"room_id": .string(id), "name": .string(name), "sorting_timestamp": .int(Int64(timestamp)),
+		]).merging(extra)
+	}
+
+	private func event(_ rowID: Int, _ text: String, room: String = "!a", _ extra: [String: JSONValue] = [:]) -> JSONValue {
+		JSONValue.object([
+			"rowid": .int(Int64(rowID)), "timeline_rowid": .int(Int64(rowID)), "room_id": .string(room),
+			"event_id": .string("$\(rowID)"), "sender": "@you:example.com", "type": "m.room.message",
+			"timestamp": .int(Int64(rowID) * 1000), "content": ["msgtype": "m.text", "body": .string(text)],
+		]).merging(extra)
+	}
+
+	private func sync(_ json: JSONValue) {
+		store.applySync(SyncComplete(json))
+	}
+
+	@Test func sortsNewestFirst() {
+		sync(["rooms": [
+			"!a": ["meta": meta("!a", name: "A", timestamp: 1)], "!b": ["meta": meta("!b", name: "B", timestamp: 2)],
+		]])
+		#expect(store.roomList.map(\.roomID) == ["!b", "!a"])
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 3)]]])
+		#expect(store.roomList.map(\.roomID) == ["!a", "!b"])
+		sync(["left_rooms": ["!a"]])
+		#expect(store.roomList.map(\.roomID) == ["!b"])
+	}
+
+	@Test func appliesTimelineAndEdits() throws {
+		sync(["rooms": ["!a": [
+			"meta": meta("!a", name: "A", timestamp: 1),
+			"events": [event(1, "hello"), event(2, "world")],
+			"timeline": [["timeline_rowid": 1, "event_rowid": 1], ["timeline_rowid": 2, "event_rowid": 2]],
+		]]])
+		let room = try #require(store.rooms["!a"])
+		#expect(room.timeline.compactMap { $0.content["body"]?.string } == ["hello", "world"])
+
+		sync(["rooms": ["!a": ["events": [
+			event(3, "* edited", [
+				"relates_to": "$1", "relation_type": "m.replace",
+				"content": ["msgtype": "m.text", "body": "* edited", "m.new_content": ["msgtype": "m.text", "body": "edited"]],
+			]),
+			event(1, "hello", ["last_edit_rowid": 3]),
+		]]]])
+		#expect(room.timeline.compactMap { $0.content["body"]?.string } == ["edited", "world"])
+	}
+
+	@Test func movesReceiptsForward() throws {
+		sync(["rooms": ["!a": [
+			"meta": meta("!a", name: "A", timestamp: 1),
+			"events": [event(1, "a"), event(2, "b")],
+			"timeline": [["timeline_rowid": 1, "event_rowid": 1], ["timeline_rowid": 2, "event_rowid": 2]],
+			"receipts": ["$1": [["user_id": "@you:example.com", "event_id": "$1", "timestamp": 1]]],
+		]]])
+		let room = try #require(store.rooms["!a"])
+		#expect(room.receipts(for: ["$1"]).count == 1)
+		sync(["rooms": ["!a": ["receipts": ["$2": [["user_id": "@you:example.com", "event_id": "$2", "timestamp": 2]]]]]])
+		#expect(room.receipts(for: ["$1"]).isEmpty)
+		#expect(room.receipts(for: ["$2"]).map(\.userID) == ["@you:example.com"])
+	}
+
+	@Test func filtersBySpaceRecursively() {
+		sync([
+			"rooms": [
+				"!a": ["meta": meta("!a", name: "A", timestamp: 1, ["unread_messages": 3])],
+				"!b": ["meta": meta("!b", name: "B", timestamp: 2)],
+				"!s1": ["meta": meta("!s1", name: "S1", timestamp: 0, ["creation_content": ["type": "m.space"]])],
+				"!s2": ["meta": meta("!s2", name: "S2", timestamp: 0, ["creation_content": ["type": "m.space"]])],
+			],
+			"space_edges": [
+				"!s1": [["child_id": "!s2"]],
+				"!s2": [["child_id": "!a"], ["child_id": "!s1"]],
+			],
+			"top_level_spaces": ["!s1"],
+		])
+		#expect(store.roomList.map(\.roomID) == ["!b", "!a"])
+		#expect(store.rooms(filter: .space("!s1")).map(\.roomID) == ["!a"])
+		#expect(store.rooms(filter: .orphans).map(\.roomID) == ["!b"])
+		#expect(store.unreadCounts(.space("!s1")).messages == 3)
+		#expect(store.rooms(filter: .all, query: "b").map(\.roomID) == ["!b"])
+	}
+
+	@Test func hidesReplacedRoomsOnlyWithValidPredecessor() {
+		sync(["rooms": ["!old": ["meta": meta("!old", name: "Old", timestamp: 1, ["tombstone": ["replacement_room": "!new"]])]]])
+		#expect(store.roomList.map(\.roomID) == ["!old"])
+		sync(["rooms": ["!new": ["meta": meta("!new", name: "New", timestamp: 2, [
+			"creation_content": ["predecessor": ["room_id": "!old"]],
+		])]]])
+		#expect(store.roomList.map(\.roomID) == ["!new"])
+	}
+
+	@Test func resolvesPreferenceLevels() {
+		#expect(preferences.bool(.sendReadReceipts, roomID: "!a"))
+		preferences.setAccount(["send_read_receipts": false])
+		#expect(!preferences.bool(.sendReadReceipts, roomID: "!a"))
+		preferences.setLocal(.sendReadReceipts, true, roomID: nil)
+		#expect(preferences.bool(.sendReadReceipts, roomID: "!a"))
+		preferences.setAccount(["send_read_receipts": false], roomID: "!a")
+		#expect(!preferences.bool(.sendReadReceipts, roomID: "!a"))
+		preferences.setLocal(.sendReadReceipts, true, roomID: "!a")
+		#expect(preferences.bool(.sendReadReceipts, roomID: "!a"))
+
+		let reloaded = PreferenceStore(defaults: defaults)
+		reloaded.loadRoom("!a")
+		#expect(reloaded.value(.sendReadReceipts, at: .roomDevice, roomID: "!a")?.bool == true)
+	}
+
+	@Test func restoresRoomListFromCache() async throws {
+		let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).db")
+		let cache = StateCache(path: url)
+		_ = try await cache.load()
+		store.isCachingEnabled = true
+		store.cacheChange(.userID, .set("@me:example.com"))
+		sync([
+			"rooms": ["!a": [
+				"meta": meta("!a", name: "A", timestamp: 5, ["preview_event_rowid": 1]), "events": [event(1, "hello", ["local_content": ["preview_text": "hello"]])],
+				"timeline": [["timeline_rowid": 1, "event_rowid": 1]],
+				"account_data": ["m.tag": ["content": ["tags": ["m.favourite": ["order": 0.5]]]]],
+			]],
+			"server_timestamp": 1234,
+		])
+		try await cache.write(store.takeCacheChanges())
+
+		let (userID, restored) = try #require(await StateCache(path: url).load())
+		let second = StateStore(preferences: PreferenceStore(defaults: defaults))
+		second.userID = userID
+		second.applySync(restored)
+		#expect(userID == "@me:example.com")
+		#expect(second.serverTimestamp == 1234)
+		#expect(second.roomList == store.roomList)
+		#expect(second.roomList.first?.previewText == "hello")
+		#expect(second.roomList.first?.favoriteOrder == 0.5)
+		await cache.delete()
+		#expect(!FileManager.default.fileExists(atPath: url.path))
+	}
+
+	@Test func clearsCachedRoomsWithState() throws {
+		store.isCachingEnabled = true
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 5)]]])
+		_ = store.takeCacheChanges()
+		sync(["clear_state": true, "rooms": ["!b": ["meta": meta("!b", name: "B", timestamp: 5)]]])
+		let changes = store.takeCacheChanges()
+		guard case .delete? = changes[.init(kind: .room, key: "!a")], case .set? = changes[.init(kind: .room, key: "!b")]
+		else {
+			Issue.record("Unexpected changes: \(changes.keys)")
+			return
+		}
+	}
+
+	/// Replays a real sync response given in the environment, to catch crashes with real data.
+	@Test(.enabled(if: ProcessInfo.processInfo.environment["GOMUKS_SYNC_LOG"] != nil))
+	func replaysRecordedSync() throws {
+		let path = try #require(ProcessInfo.processInfo.environment["GOMUKS_SYNC_LOG"])
+		for line in try Data(contentsOf: URL(filePath: path)).split(separator: UInt8(ascii: "\n")) {
+			let message = try JSONValue(parsing: line)
+			if message["command"]?.string == "sync_complete", let data = message["data"] {
+				store.applySync(SyncComplete(data))
+			}
+		}
+		#expect(store.roomList.count > 0)
+		#expect(store.rooms.count >= store.roomList.count)
+	}
+
+	@Test func groupsMessagesAndMovesHiddenReceipts() throws {
+		sync(["rooms": ["!a": [
+			"meta": meta("!a", name: "A", timestamp: 1),
+			"events": [
+				event(1, "a"), event(2, "b"),
+				event(3, "", ["type": "m.reaction", "content": [:]]),
+				event(4, "c", ["sender": "@other:example.com"]),
+			],
+			"timeline": .array((1...4).map { ["timeline_rowid": .int($0), "event_rowid": .int($0)] }),
+		]]])
+		preferences.setLocal(.showHiddenEvents, false, roomID: nil)
+		let room = try #require(store.rooms["!a"])
+		let items = TimelineBuilder(room: room, preferences: preferences).build(room.timeline)
+		#expect(items.map(\.event.rowID) == [1, 2, 4])
+		#expect(items.map(\.showsSender) == [true, false, true])
+		#expect(items.map(\.startsNewDay) == [true, false, false])
+		#expect(items[1].receiptEventIDs == ["$2", "$3"])
+	}
+}

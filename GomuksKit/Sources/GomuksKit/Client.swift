@@ -1,0 +1,842 @@
+import Foundation
+import Network
+import Observation
+import OSLog
+
+private let log = Logger(subsystem: "app.gomuks.ios", category: "client")
+
+public enum ConnectionStatus: Sendable, Equatable {
+	case connecting
+	case connected
+	case disconnected(error: String, nextAttempt: Date)
+	/// Reconnecting won't help until the user changes something.
+	case failed(error: String)
+}
+
+@MainActor @Observable
+public final class Client {
+	public private(set) var status = ConnectionStatus.connecting
+	public private(set) var state: ClientState?
+	public private(set) var syncStatus: SyncStatus?
+	/// True when the store is up to date with the backend.
+	public private(set) var isInitialized = false
+	public private(set) var cacheStatus = "Disabled"
+	public let store: StateStore
+	public let preferences: PreferenceStore
+	public nonisolated let connection: BackendConnection
+
+	@ObservationIgnored public private(set) var imageAuthToken: String?
+	@ObservationIgnored private var position = BackendConnection.StreamPosition()
+	@ObservationIgnored private var runTask: Task<Void, Never>?
+	@ObservationIgnored private var maintenanceTask: Task<Void, Never>?
+	@ObservationIgnored private var pathMonitor: NWPathMonitor?
+	@ObservationIgnored private var lastActivity = Date.distantPast
+	@ObservationIgnored private var lastAcknowledged: Int?
+	@ObservationIgnored private var cache: StateCache?
+	@ObservationIgnored private var isStarted = false
+	@ObservationIgnored private var pendingStateRequests: [(roomID: String, type: String, stateKey: String)] = []
+
+	public var userID: String { state?.userID ?? store.userID }
+
+	public init(connection: BackendConnection, defaults: UserDefaults = .standard) {
+		self.connection = connection
+		preferences = PreferenceStore(defaults: defaults)
+		store = StateStore(preferences: preferences)
+	}
+
+	// MARK: Lifecycle
+
+	/// Starts or resumes the connection. Does nothing if already running.
+	public func start() {
+		guard runTask == nil else {
+			return
+		}
+		let isFirstStart = !isStarted
+		isStarted = true
+		runTask = Task { [weak self] in
+			if isFirstStart {
+				await self?.loadCache()
+			}
+			await self?.connectLoop()
+		}
+		maintenanceTask = Task { [weak self] in
+			while !Task.isCancelled {
+				try? await Task.sleep(for: .seconds(60))
+				guard !Task.isCancelled, let self else {
+					return
+				}
+				await self.checkConnection()
+				await self.flushCache()
+				self.store.collectGarbage(notOpenedSince: .now.addingTimeInterval(-30 * 60))
+			}
+		}
+		let monitor = NWPathMonitor()
+		var previousInterface: NWInterface.InterfaceType?
+		monitor.pathUpdateHandler = { [weak self] path in
+			MainActor.assumeIsolated {
+				let interface = path.availableInterfaces.first?.type
+				defer { previousInterface = interface }
+				if path.status == .satisfied, previousInterface != nil, interface != previousInterface {
+					self?.reconnect()
+				}
+			}
+		}
+		monitor.start(queue: .main)
+		pathMonitor = monitor
+	}
+
+	/// Closes the connection while keeping the state, so that it can be resumed with `start()`.
+	public func pause() async {
+		runTask?.cancel()
+		runTask = nil
+		maintenanceTask?.cancel()
+		maintenanceTask = nil
+		pathMonitor?.cancel()
+		pathMonitor = nil
+		await flushCache()
+	}
+
+	public func reconnect() {
+		guard runTask != nil else {
+			return
+		}
+		runTask?.cancel()
+		runTask = Task { [weak self] in await self?.connectLoop() }
+	}
+
+	/// Clears everything stored on the device for this account.
+	public func reset() async {
+		await pause()
+		store.clear()
+		await (cache ?? StateCache()).delete()
+		cache = nil
+	}
+
+	private func connectLoop() async {
+		var failures = 0
+		while !Task.isCancelled {
+			status = .connecting
+			isInitialized = false
+			do {
+				try await connection.authenticate()
+				let stream = await connection.openEventStream(
+					position: position, serverTimestamp: store.serverTimestamp
+				)
+				for try await message in stream {
+					if status != .connected {
+						status = .connected
+					}
+					failures = 0
+					lastActivity = .now
+					if message.requestID < 0 {
+						position.lastReceivedEvent = message.requestID
+					}
+					if let event = message.event {
+						handle(event)
+					}
+				}
+				try Task.checkCancellation()
+				throw URLError(.networkConnectionLost)
+			} catch {
+				guard !Task.isCancelled else {
+					return
+				}
+				rooms(where: { !$0.typing.isEmpty }).forEach { $0.applyTyping([]) }
+				if case BackendError.wrongCredentials = error {
+					status = .failed(error: error.localizedDescription)
+					return
+				}
+				failures += 1
+				let backoff = min(pow(2, Double(failures - 4)), 10)
+				log.error("Connection failed: \(error), reconnecting in \(backoff) seconds")
+				status = .disconnected(error: error.localizedDescription, nextAttempt: .now.addingTimeInterval(backoff))
+				try? await Task.sleep(for: .seconds(backoff))
+			}
+		}
+	}
+
+	private func rooms(where predicate: (RoomStore) -> Bool) -> [RoomStore] {
+		store.rooms.values.filter(predicate)
+	}
+
+	private func checkConnection() async {
+		guard status == .connected else {
+			return
+		}
+		let isIdle = lastActivity.timeIntervalSinceNow < -60
+		let current = position
+		guard isIdle || (current.lastReceivedEvent != nil && current.lastReceivedEvent != lastAcknowledged) else {
+			return
+		}
+		do {
+			switch try await connection.ping(current) {
+			case .ok: lastAcknowledged = current.lastReceivedEvent
+			case .backendRestarted: reconnect()
+			}
+		} catch {
+			log.error("Failed to ping backend: \(error)")
+			if isIdle, status == .connected {
+				reconnect()
+			}
+		}
+	}
+
+	private func handle(_ event: BackendEvent) {
+		switch event {
+		case .runID(let runID, let listenerID):
+			if runID != position.runID {
+				position.lastReceivedEvent = nil
+			}
+			position.runID = runID
+			position.listenerID = listenerID
+		case .clientState(let newState):
+			state = newState
+			let changedUser = !store.userID.isEmpty && newState.userID != store.userID
+			store.userID = newState.userID
+			if changedUser {
+				store.clear()
+				position = .init()
+				Task {
+					await cache?.delete()
+					reconnect()
+				}
+			} else if !newState.userID.isEmpty {
+				store.cacheChange(.userID, .set(.string(newState.userID)))
+			}
+		case .syncStatus(let newStatus):
+			syncStatus = newStatus
+		case .syncComplete(let sync):
+			store.applySync(sync)
+			if sync.accountData.keys.contains(where: { $0 == "im.ponies.emote_rooms" || $0 == "m.image_pack.rooms" }) {
+				loadSubscribedPacks()
+			}
+		case .initComplete:
+			isInitialized = true
+			Task { await flushCache() }
+		case .eventsDecrypted(let decrypted):
+			store.applyDecrypted(decrypted)
+		case .sendComplete(let event):
+			store.rooms[event.roomID]?.applySendComplete(event)
+		case .typing(let roomID, let userIDs):
+			store.rooms[roomID]?.applyTyping(userIDs)
+		case .imageAuthToken(let token):
+			imageAuthToken = token
+		}
+	}
+
+	// MARK: Cache
+
+	private func loadCache() async {
+		guard preferences.bool(.lowBandwidth) else {
+			return
+		}
+		let cache = StateCache()
+		do {
+			if let (userID, sync) = try await cache.load() {
+				store.userID = userID
+				store.applySync(sync)
+				cacheStatus = "Loaded \(sync.rooms.count) rooms from cache"
+			} else {
+				cacheStatus = "No cached data found"
+			}
+			self.cache = cache
+			store.isCachingEnabled = true
+		} catch {
+			log.error("Failed to load cache: \(error)")
+			cacheStatus = "Failed: \(error.localizedDescription)"
+			await cache.delete()
+		}
+	}
+
+	private func flushCache() async {
+		// Partial initial syncs must not be cached, as the next catchup would skip the missing rooms.
+		guard let cache, isInitialized else {
+			return
+		}
+		let changes = store.takeCacheChanges()
+		guard !changes.isEmpty else {
+			return
+		}
+		do {
+			try await cache.write(changes)
+		} catch {
+			log.error("Failed to write cache: \(error)")
+			store.restoreCacheChanges(changes)
+		}
+	}
+
+	// MARK: Loading data
+
+	@discardableResult
+	public func request(_ command: String, _ data: JSONValue = .object([:])) async throws -> JSONValue {
+		#if DEBUG
+		try DebugWriteGuard.check(command, data)
+		#endif
+		return try await connection.execute(command, data)
+	}
+
+	private func room(_ roomID: String) throws -> RoomStore {
+		guard let room = store.rooms[roomID] else {
+			throw BackendError.command("Room not found")
+		}
+		return room
+	}
+
+	/// Fetches a member event unless it's already loaded. Requests are batched automatically.
+	public func requestMember(_ userID: String, in room: RoomStore) {
+		guard room.stateEvent(EventType.member, userID) == nil, room.requestedMembers.insert(userID).inserted else {
+			return
+		}
+		requestState([(room.roomID, EventType.member, userID)])
+	}
+
+	private func requestState(_ keys: [(roomID: String, type: String, stateKey: String)]) {
+		let isScheduled = !pendingStateRequests.isEmpty
+		pendingStateRequests.append(contentsOf: keys)
+		guard !isScheduled, !pendingStateRequests.isEmpty else {
+			return
+		}
+		Task {
+			let requests = pendingStateRequests
+			pendingStateRequests = []
+			do {
+				let response = try await request("get_specific_room_state", ["keys": .array(requests.map {
+					["room_id": .string($0.roomID), "type": .string($0.type), "state_key": .string($0.stateKey)]
+				})])
+				for event in response.array?.compactMap(Event.init) ?? [] {
+					store.rooms[event.roomID]?.applyState(event)
+				}
+			} catch {
+				log.error("Failed to load state: \(error)")
+			}
+		}
+	}
+
+	private func loadSubscribedPacks() {
+		requestState(store.subscribedPackKeys.flatMap { key in
+			ImagePack.eventTypes.compactMap { type in
+				store.rooms[key.roomID]?.stateEvent(type, key.stateKey) == nil && store.rooms[key.roomID] != nil
+					? (key.roomID, type, key.stateKey) : nil
+			}
+		})
+	}
+
+	public func requestEvent(_ eventID: String, in room: RoomStore) {
+		guard room.event(eventID) == nil, room.requestedEvents.insert(eventID).inserted else {
+			return
+		}
+		Task {
+			do {
+				_ = try await fetchEvent(eventID, in: room)
+			} catch {
+				log.error("Failed to fetch event: \(error)")
+			}
+		}
+	}
+
+	private func fetchEvent(_ eventID: String, in room: RoomStore, unredact: Bool = false) async throws -> Event? {
+		let response = try await request("get_event", [
+			"room_id": .string(room.roomID), "event_id": .string(eventID), "unredact": .bool(unredact),
+		])
+		guard let event = Event(response) else {
+			throw BackendError.invalidResponse
+		}
+		if let editRowID = event.lastEditRowID, room.event(rowID: editRowID) == nil,
+			let edit = Event(try await request("get_event_by_rowid", ["event_rowid": .int(Int64(editRowID))])) {
+			room.apply(edit)
+		}
+		room.apply(event, viewRedacted: unredact)
+		return event
+	}
+
+	public func setViewingRedacted(_ event: Event, in room: RoomStore, _ viewing: Bool) async throws {
+		if viewing, event.content.isEmptyObject {
+			_ = try await fetchEvent(event.eventID, in: room, unredact: true)
+			room.rebuildTimeline()
+		} else {
+			room.setViewingRedacted(event.eventID, viewing)
+		}
+	}
+
+	public func loadRoomState(_ room: RoomStore) async throws {
+		guard !room.isStateLoaded else {
+			return
+		}
+		if let task = room.stateLoadTask {
+			return try await task.value
+		}
+		let task = Task { try await fetchRoomState(room, includeMembers: false) }
+		room.stateLoadTask = task
+		defer { room.stateLoadTask = nil }
+		try await task.value
+	}
+
+	public func loadMembers(_ room: RoomStore) async throws {
+		if !room.hasFullMemberList {
+			try await fetchRoomState(room, includeMembers: true)
+		}
+	}
+
+	private func fetchRoomState(_ room: RoomStore, includeMembers: Bool) async throws {
+		let response = try await request("get_room_state", [
+			"room_id": .string(room.roomID),
+			"include_members": .bool(includeMembers),
+			"fetch_members": .bool(includeMembers && !room.meta.hasMemberList),
+			"refetch": false,
+		])
+		room.applyFullState(response.array?.compactMap(Event.init) ?? [], includesMembers: includeMembers)
+	}
+
+	public func loadMoreHistory(_ room: RoomStore) async throws {
+		guard !room.isPaginating, room.hasMoreHistory else {
+			return
+		}
+		room.isPaginating = true
+		defer { room.isPaginating = false }
+		let oldest = room.rows.first?.timelineRowID
+		let response = try await request("paginate", [
+			"room_id": .string(room.roomID),
+			"max_timeline_id": .int(Int64(oldest ?? 0)),
+			"limit": room.rows.count < 100 ? 50 : 100,
+			"reset": false,
+		])
+		guard room.rows.first?.timelineRowID == oldest else {
+			// The timeline was reset while loading, so this data doesn't connect to it anymore.
+			return
+		}
+		room.hasMoreHistory = response["has_more"]?.bool ?? false
+		room.applyPagination(
+			events: response["events"]?.array?.compactMap(Event.init) ?? [],
+			related: response["related_events"]?.array?.compactMap(Event.init) ?? [],
+			receipts: Receipt.parseMap(response["receipts"]),
+			reset: false
+		)
+	}
+
+	/// Loads the messages in a thread from oldest to newest.
+	public func loadThread(_ rootID: String, in room: RoomStore, since: String = "") async throws -> (
+		events: [String], nextBatch: String?
+	) {
+		let response = try await request("paginate_manual", [
+			"room_id": .string(room.roomID), "since": .string(since), "direction": "b", "limit": 50,
+			"thread_root": .string(rootID),
+		])
+		let events = response["events"]?.array?.compactMap(Event.init) ?? []
+		for event in (response["related_events"]?.array?.compactMap(Event.init) ?? []) + events {
+			room.applyIfMissing(event)
+		}
+		return (events.reversed().map(\.eventID), response["next_batch"]?.nonEmptyString)
+	}
+
+	public func getEditHistory(_ event: Event, in room: RoomStore) async throws -> [Event] {
+		let edits = try await relatedEvents(to: event, in: room, relation: "m.replace")
+		guard var original = Event(event.raw) else {
+			return edits
+		}
+		original.originalContent = nil
+		return [original] + edits.map { edit in
+			var edit = edit
+			edit.content = edit.content["m.new_content"] ?? edit.content
+			return edit
+		}
+	}
+
+	public func relatedEvents(to event: Event, in room: RoomStore, relation: String) async throws -> [Event] {
+		let response = try await request("get_related_events", [
+			"room_id": .string(room.roomID), "event_id": .string(event.eventID), "relation_type": .string(relation),
+		])
+		return (response.array?.compactMap(Event.init) ?? []).sorted { $0.timestamp < $1.timestamp }
+	}
+
+	// MARK: Sending
+
+	public func sendMessage(
+		_ text: String, in room: RoomStore, baseContent: JSONValue? = nil, replyTo: Event? = nil,
+		editing: Event? = nil, threadRoot: String? = nil, lastThreadEvent: String? = nil, urlPreviews: [JSONValue] = [],
+		mentions mentionedUsers: Set<String> = []
+	) async throws {
+		var mentionedUsers = mentionedUsers
+		var relation: [String: JSONValue] = [:]
+		if let editing {
+			relation = ["rel_type": "m.replace", "event_id": .string(editing.eventID)]
+		} else {
+			if let threadRoot {
+				relation = [
+					"rel_type": "m.thread", "event_id": .string(threadRoot), "is_falling_back": true,
+					"m.in_reply_to": ["event_id": .string(lastThreadEvent ?? threadRoot)],
+				]
+			}
+			if let replyTo {
+				relation["m.in_reply_to"] = ["event_id": .string(replyTo.eventID)]
+				if threadRoot != nil {
+					mentionedUsers.insert(replyTo.sender)
+					relation["is_falling_back"] = false
+				} else if let root = replyTo.threadRoot {
+					relation["rel_type"] = "m.thread"
+					relation["event_id"] = .string(root)
+					relation["is_falling_back"] = true
+				} else {
+					mentionedUsers.insert(replyTo.sender)
+				}
+			}
+		}
+		var params: [String: JSONValue] = [
+			"room_id": .string(room.roomID),
+			"text": .string(text),
+			"mentions": [
+				"user_ids": .array(mentionedUsers.sorted().map(JSONValue.string)),
+				"room": .bool(text.contains("@room")),
+			],
+		]
+		if !relation.isEmpty {
+			params["relates_to"] = .object(relation)
+		}
+		params["base_content"] = baseContent
+		if !urlPreviews.isEmpty {
+			params["url_previews"] = .array(urlPreviews)
+		}
+		if !preferences.bool(.hideFingerprint, roomID: room.roomID) {
+			params["extra"] = ["app.gomuks": "ios"]
+		}
+		let response = try await request("send_message", .object(params))
+		if let event = Event(response) {
+			room.applyOutgoing(event)
+		}
+	}
+
+	public func sendEvent(_ type: String, _ content: JSONValue, in room: RoomStore) async throws {
+		let response = try await request("send_event", [
+			"room_id": .string(room.roomID), "type": .string(type), "content": content,
+			"disable_encryption": false, "synchronous": false,
+		])
+		if let event = Event(response) {
+			room.applyOutgoing(event)
+		}
+	}
+
+	/// Sends a reaction, or removes it if the user has already reacted with the same key.
+	public func toggleReaction(_ key: String, shortcode: String? = nil, to event: Event, in room: RoomStore) async throws {
+		let latest = room.event(event.eventID) ?? event
+		if let existing = latest.ownReactions[key]?.first {
+			return try await redact(existing, in: room, reason: "")
+		}
+		var content: JSONValue = ["m.relates_to": [
+			"rel_type": "m.annotation", "event_id": .string(event.eventID), "key": .string(key),
+		]]
+		if key.hasPrefix("mxc://"), let shortcode {
+			content = content.setting("com.beeper.reaction.shortcode", .string(":\(shortcode):"))
+		}
+		try await sendEvent(EventType.reaction, content, in: room)
+		try? await countEmojiUse(key)
+	}
+
+	private func countEmojiUse(_ emoji: String) async throws {
+		let type = "io.element.recent_emoji"
+		var recent = store.accountData[type]?["recent_emoji"]?.array ?? []
+		var count: Int64 = 1
+		if let index = recent.firstIndex(where: { $0.array?.first?.string == emoji }) {
+			count += Int64(recent.remove(at: index).array?.last?.int ?? 0)
+		}
+		recent.insert([.string(emoji), .int(count)], at: 0)
+		let content = (store.accountData[type] ?? .object([:])).setting("recent_emoji", .array(Array(recent.prefix(100))))
+		store.setAccountDataLocally(type, content)
+		try await setAccountData(type, content)
+	}
+
+	public func redact(_ eventID: String, in room: RoomStore, reason: String) async throws {
+		try await request("redact_event", [
+			"room_id": .string(room.roomID), "event_id": .string(eventID), "reason": .string(reason),
+		])
+	}
+
+	public func report(_ event: Event, in room: RoomStore, reason: String) async throws {
+		try await request("report_event", [
+			"room_id": .string(room.roomID), "event_id": .string(event.eventID), "reason": .string(reason),
+		])
+	}
+
+	public func resend(_ event: Event, in room: RoomStore) async throws {
+		guard let transactionID = event.transactionID else {
+			return
+		}
+		let response = try await request("resend_event", ["transaction_id": .string(transactionID)])
+		if let event = Event(response) {
+			room.apply(event, pending: true)
+			room.rebuildTimeline()
+		}
+	}
+
+	public func discardFailed(_ event: Event, in room: RoomStore) {
+		room.removeFailedEvent(event.rowID)
+	}
+
+	public func requestSession(for event: Event, in room: RoomStore) async throws {
+		try await request("rerequest_session", [
+			"room_id": .string(room.roomID), "session_id": event.content["session_id"] ?? "",
+			"sender": .string(event.sender),
+		])
+	}
+
+	public func setTyping(_ isTyping: Bool, in room: RoomStore) async throws {
+		guard preferences.bool(.sendTypingNotifications, roomID: room.roomID) else {
+			return
+		}
+		try await request("set_typing", ["room_id": .string(room.roomID), "timeout": isTyping ? 10_000 : 0])
+	}
+
+	/// Sends a read receipt for the newest event if it hasn't been read yet.
+	public func markRead(_ room: RoomStore, force: Bool = false) async throws {
+		let newest = room.timeline.last { !$0.isPending } ?? room.event(rowID: room.meta.previewEventRowID)
+		guard let newest, !newest.isLocalEcho else {
+			return
+		}
+		guard force || room.meta.markedUnread
+			|| (room.readUpToRow < newest.timelineRowID && newest.sender != userID) else {
+			return
+		}
+		room.readUpToRow = newest.timelineRowID
+		room.setMarkedUnread(false)
+		let isPublic = preferences.bool(.sendReadReceipts, roomID: room.roomID)
+		do {
+			try await request("mark_read", [
+				"room_id": .string(room.roomID), "event_id": .string(newest.eventID),
+				"receipt_type": isPublic ? "m.read" : "m.read.private",
+			])
+		} catch {
+			room.readUpToRow = -1
+			throw error
+		}
+	}
+
+	// MARK: Rooms
+
+	public func setAccountData(_ type: String, _ content: JSONValue, roomID: String? = nil) async throws {
+		var params: [String: JSONValue] = ["type": .string(type), "content": content]
+		params["room_id"] = roomID.map(JSONValue.string)
+		try await request("set_account_data", .object(params))
+	}
+
+	public func markUnread(_ room: RoomStore) async throws {
+		try await setAccountData("m.marked_unread", ["unread": true], roomID: room.roomID)
+	}
+
+	public func setTag(_ tag: String, _ isTagged: Bool, on room: RoomStore) async throws {
+		let tags = (room.accountData[EventType.tag]?["tags"] ?? .object([:])).setting(tag, isTagged ? .object([:]) : nil)
+		try await setAccountData(EventType.tag, ["tags": tags], roomID: room.roomID)
+	}
+
+	public func isMuted(_ roomID: String) -> Bool {
+		let rules = store.accountData["m.push_rules"]?["global"]?["room"]?.array ?? []
+		guard let rule = rules.first(where: { $0["rule_id"]?.string == roomID }) else {
+			return false
+		}
+		return rule["enabled"]?.bool == true && !(rule["actions"]?.stringArray.contains("notify") ?? false)
+	}
+
+	public func setMuted(_ roomID: String, _ muted: Bool) async throws {
+		try await request("mute_room", ["room_id": .string(roomID), "muted": .bool(muted)])
+	}
+
+	public func joinRoom(_ roomIDOrAlias: String, via: [String] = [], isInvite: Bool = false) async throws -> String {
+		let response = try await request("join_room", [
+			"room_id_or_alias": .string(roomIDOrAlias), "via": .array(via.map(JSONValue.string)),
+			"from_invite": .bool(isInvite),
+		])
+		return response["room_id"]?.string ?? roomIDOrAlias
+	}
+
+	public func leaveRoom(_ roomID: String) async throws {
+		try await request("leave_room", ["room_id": .string(roomID)])
+	}
+
+	public func resolveAlias(_ alias: String) async throws -> (roomID: String, servers: [String]) {
+		let response = try await request("resolve_alias", ["alias": .string(alias)])
+		guard let roomID = response["room_id"]?.string else {
+			throw BackendError.invalidResponse
+		}
+		return (roomID, response["servers"]?.stringArray ?? [])
+	}
+
+	public func getRoomSummary(_ roomIDOrAlias: String, via: [String]) async throws -> JSONValue {
+		try await request("get_room_summary", [
+			"room_id_or_alias": .string(roomIDOrAlias), "via": .array(via.map(JSONValue.string)),
+		])
+	}
+
+	public func setState(_ type: String, stateKey: String = "", _ content: JSONValue, in room: RoomStore) async throws {
+		try await request("set_state", [
+			"room_id": .string(room.roomID), "type": .string(type), "state_key": .string(stateKey), "content": content,
+		])
+	}
+
+	public func setPinned(_ eventID: String, _ pinned: Bool, in room: RoomStore) async throws {
+		var events = room.pinnedEvents
+		guard events.contains(eventID) != pinned else {
+			return
+		}
+		if pinned {
+			events.append(eventID)
+		} else {
+			events.removeAll { $0 == eventID }
+		}
+		try await setState(EventType.pinnedEvents, ["pinned": .array(events.map(JSONValue.string))], in: room)
+	}
+
+	public func setPreference(
+		_ preference: Preference, _ value: JSONValue?, at level: PreferenceLevel, roomID: String? = nil
+	) async throws {
+		if level.isLocal {
+			preferences.setLocal(preference, value, roomID: roomID)
+			store.rebuildRoomList()
+			return
+		}
+		let updated = preferences.content(at: level, roomID: roomID).setting(preference.rawValue, value)
+		try await setAccountData(EventType.preferences, updated, roomID: level.isRoom ? roomID : nil)
+	}
+
+	/// Forgets the on-disk room list cache. It's recreated on the next launch if low bandwidth mode is enabled.
+	public func deleteCache() async {
+		store.isCachingEnabled = false
+		await (cache ?? StateCache()).delete()
+		cache = nil
+		cacheStatus = "Deleted"
+	}
+
+	// MARK: Users
+
+	public func getProfile(_ userID: String) async throws -> UserProfile {
+		UserProfile(try await request("get_profile", ["user_id": .string(userID)]))
+	}
+
+	public func setProfileField(_ field: String, _ value: JSONValue?) async throws {
+		var params: [String: JSONValue] = ["field": .string(field)]
+		params["value"] = value
+		try await request("set_profile_field", .object(params))
+	}
+
+	public func getEncryptionInfo(_ userID: String) async throws -> EncryptionInfo {
+		EncryptionInfo(try await request("get_profile_encryption_info", ["user_id": .string(userID)]))
+	}
+
+	public func trackDevices(_ userID: String) async throws -> EncryptionInfo {
+		EncryptionInfo(try await request("track_user_devices", ["user_id": .string(userID)]))
+	}
+
+	public func trustMasterKey(_ userID: String, _ masterKey: String) async throws -> EncryptionInfo {
+		EncryptionInfo(try await request("reset_master_key_tofu", [
+			"user_id": .string(userID), "master_key": .string(masterKey),
+		]))
+	}
+
+	/// Returns shared rooms that are visible in the room list and the number of rooms that aren't.
+	public func getMutualRooms(_ userID: String) async throws -> (rooms: [RoomStore], otherCount: Int) {
+		let response = try await request("get_mutual_rooms", ["user_id": .string(userID)])
+		let joined = response["joined"]?.stringArray ?? []
+		let visible = joined.compactMap { store.rooms[$0] }.filter { !$0.isHiddenFromList }
+		return (visible, max(0, (response["count"]?.int ?? 0) - joined.count))
+	}
+
+	public enum MembershipAction: String, Sendable {
+		case invite, kick, ban, unban
+	}
+
+	public func setMembership(
+		_ userID: String, _ action: MembershipAction, in room: RoomStore, reason: String, redactEvents: Bool = false
+	) async throws {
+		try await request("set_membership", [
+			"room_id": .string(room.roomID), "user_id": .string(userID), "action": .string(action.rawValue),
+			"reason": .string(reason), "msc4293_redact_events": .bool(redactEvents),
+		])
+	}
+
+	public func setPowerLevel(_ userID: String, _ level: Int, in room: RoomStore) async throws {
+		try await setState(
+			EventType.powerLevels, room.powerLevels.settingLevel(of: userID, to: level), in: room
+		)
+	}
+
+	public func isIgnored(_ userID: String) -> Bool {
+		store.accountData["m.ignored_user_list"]?["ignored_users"]?[userID] != nil
+	}
+
+	public func setIgnored(_ userID: String, _ ignored: Bool) async throws {
+		let type = "m.ignored_user_list"
+		let content = store.accountData[type] ?? .object([:])
+		let users = (content["ignored_users"] ?? .object([:])).setting(userID, ignored ? .object([:]) : nil)
+		try await setAccountData(type, content.setting("ignored_users", users))
+	}
+
+	public func existingDM(with userID: String) -> RoomStore? {
+		store.rooms.values.filter { $0.meta.dmUserID == userID }.max { $0.meta.sortingTimestamp < $1.meta.sortingTimestamp }
+	}
+
+	/// Creates a new direct chat, which is encrypted if the other user has any devices that support it.
+	public func createDM(with userID: String) async throws -> String {
+		var initialState: JSONValue = .array([])
+		if let info = try? await trackDevices(userID), !info.devices.isEmpty {
+			initialState = [["type": "m.room.encryption", "content": ["algorithm": "m.megolm.v1.aes-sha2"]]]
+		}
+		let response = try await request("create_room", [
+			"is_direct": true, "preset": "trusted_private_chat", "invite": [.string(userID)],
+			"initial_state": initialState,
+		])
+		guard let roomID = response["room_id"]?.string else {
+			throw BackendError.invalidResponse
+		}
+		// The room only becomes usable after it has been received through sync.
+		for _ in 0..<50 where store.rooms[roomID] == nil {
+			try await Task.sleep(for: .milliseconds(200))
+		}
+		return roomID
+	}
+
+	// MARK: Media
+
+	public nonisolated func mediaURL(_ uri: ContentURI, encrypted: Bool = false, thumbnail: Bool = false) -> URL {
+		var query = ["encrypted": encrypted ? "true" : "false"]
+		if thumbnail {
+			query["thumbnail"] = "avatar"
+		}
+		return connection.url("media/\(uri.server)/\(uri.mediaID)", query: query)
+	}
+
+	/// Media players can't use the auth cookie, so they need a short-lived token in the URL.
+	public func playableMediaURL(_ uri: ContentURI, encrypted: Bool) -> URL {
+		var url = mediaURL(uri, encrypted: encrypted)
+		if let imageAuthToken {
+			url.append(queryItems: [URLQueryItem(name: "image_auth", value: imageAuthToken)])
+		}
+		return url
+	}
+
+	public func getURLPreview(_ url: String, encrypt: Bool) async throws -> JSONValue {
+		let request = URLRequest(url: connection.url("url_preview", query: ["url": url, "encrypt": String(encrypt)]))
+		let (data, response) = try await connection.data(for: request)
+		guard response.statusCode == 200 else {
+			throw BackendError.unexpectedStatus(response.statusCode, nil)
+		}
+		return try JSONValue(parsing: data)
+	}
+}
+
+#if DEBUG
+/// Prevents accidental changes when testing against a real account.
+///
+/// If the `GOMUKS_WRITE_ROOM` environment variable is set, all commands that change something
+/// are blocked unless they target that room.
+enum DebugWriteGuard {
+	private static let allowedRoom = ProcessInfo.processInfo.environment["GOMUKS_WRITE_ROOM"]
+	private static let readOnlyCommands: Set<String> = [
+		"paginate", "paginate_manual", "resolve_alias", "track_user_devices", "search_local", "search_server",
+	]
+
+	static func check(_ command: String, _ data: JSONValue) throws {
+		guard let allowedRoom, !command.hasPrefix("get_"), !readOnlyCommands.contains(command) else {
+			return
+		}
+		guard data["room_id"]?.string == allowedRoom else {
+			throw BackendError.command("\(command) was blocked by GOMUKS_WRITE_ROOM")
+		}
+	}
+}
+#endif

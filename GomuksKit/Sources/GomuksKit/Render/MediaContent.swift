@@ -1,0 +1,88 @@
+import Foundation
+
+public struct MediaContent: Sendable, Hashable {
+	public enum Kind: Sendable, Hashable {
+		case image, video, audio, voice, file
+	}
+
+	public let kind: Kind
+	public let uri: ContentURI?
+	public let isEncrypted: Bool
+	public let thumbnailURI: ContentURI?
+	public let isThumbnailEncrypted: Bool
+	public let filename: String
+	public let mimeType: String?
+	public let byteCount: Int?
+	public let duration: TimeInterval?
+	public let width: Double?
+	public let height: Double?
+	public let blurhash: String?
+	/// Amplitudes between 0 and 1.
+	public let waveform: [Double]
+	/// GIFs converted to videos by bridges and other clients.
+	public let isGIF: Bool
+	/// The reason for hiding the media until tapped, or nil if there's no content warning.
+	public let contentWarning: String?
+
+	public init?(_ content: JSONValue, isSticker: Bool = false) {
+		switch content["msgtype"]?.string ?? content["itemtype"]?.string {
+		case "m.image": kind = .image
+		case "m.video": kind = .video
+		case "m.audio": kind = content["org.matrix.msc3245.voice"] != nil ? .voice : .audio
+		case "m.file": kind = .file
+		default:
+			guard isSticker else {
+				return nil
+			}
+			kind = .image
+		}
+		let info = content["info"]
+		let encryptedURL = content["file"]?["url"]?.string
+		uri = ContentURI(encryptedURL ?? content["url"]?.string)
+		isEncrypted = encryptedURL != nil
+		let encryptedThumbnail = info?["thumbnail_file"]?["url"]?.string
+		thumbnailURI = ContentURI(encryptedThumbnail ?? info?["thumbnail_url"]?.string)
+		isThumbnailEncrypted = encryptedThumbnail != nil
+		filename = content["filename"]?.nonEmptyString ?? content["body"]?.nonEmptyString ?? "Unnamed file"
+		mimeType = info?["mimetype"]?.nonEmptyString
+		byteCount = info?["size"]?.int
+		let audio = content["org.matrix.msc1767.audio"]
+		duration = (info?["duration"]?.double ?? audio?["duration"]?.double).map { $0 / 1000 }
+		width = info?["w"]?.double.flatMap { $0 > 0 ? $0 : nil }
+		height = info?["h"]?.double.flatMap { $0 > 0 ? $0 : nil }
+		blurhash = info?["xyz.amorgan.blurhash"]?.nonEmptyString
+			?? info?["thumbnail_info"]?["xyz.amorgan.blurhash"]?.nonEmptyString
+		let samples = audio?["waveform"]?.array?.compactMap(\.double) ?? []
+		let peak = max(samples.max() ?? 0, 256)
+		waveform = samples.map { max(0, $0) / peak }
+		isGIF = kind == .video && (info?["fi.mau.gif"]?.bool ?? false
+			|| (info?["fi.mau.hide_controls"]?.bool ?? false && info?["fi.mau.loop"]?.bool ?? false))
+		if content["page.codeberg.everypizza.msc4193.spoiler"]?.bool ?? false {
+			contentWarning = content["page.codeberg.everypizza.msc4193.spoiler.reason"]?.nonEmptyString ?? "Show spoiler"
+		} else {
+			contentWarning = content["town.robin.msc3725.content_warning"].map {
+				$0["description"]?.nonEmptyString ?? "Show media"
+			}
+		}
+	}
+
+	/// The size the media should be displayed at, matching `calculateMediaSize` in gomuks web.
+	public func displaySize(maxWidth: Double) -> CGSize {
+		let container = CGSize(width: maxWidth, height: maxWidth * 3 / 4)
+		guard let width, let height else {
+			return container
+		}
+		let scale = min(1, container.width / width, container.height / height)
+		return CGSize(
+			width: min(max(width * scale, 40), container.width),
+			height: min(max(height * scale, 40), max(container.height, 40))
+		)
+	}
+
+	public static func hasCaption(_ content: JSONValue) -> Bool {
+		guard let filename = content["filename"]?.nonEmptyString, let body = content["body"]?.nonEmptyString else {
+			return false
+		}
+		return filename != body
+	}
+}

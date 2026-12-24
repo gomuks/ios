@@ -1,0 +1,272 @@
+import Foundation
+import Observation
+
+public enum PreferenceLevel: String, CaseIterable, Sendable, Identifiable {
+	case account, device, roomAccount, roomDevice
+
+	public var id: String { rawValue }
+	public var isRoom: Bool { self == .roomAccount || self == .roomDevice }
+	public var isLocal: Bool { self == .device || self == .roomDevice }
+}
+
+public enum PreferenceKind: Sendable, Hashable {
+	case toggle
+	case choice([String])
+	case number(ClosedRange<Int>)
+}
+
+/// Preferences shared with gomuks web, using the same keys and defaults.
+/// Preferences that only make sense in a browser are intentionally not listed.
+public enum Preference: String, CaseIterable, Sendable, Identifiable {
+	case sendReadReceipts = "send_read_receipts"
+	case sendTypingNotifications = "send_typing_notifications"
+	case sendBundledURLPreviews = "send_bundled_url_previews"
+	case displayReadReceipts = "display_read_receipts"
+	case showMediaPreviews = "show_media_previews"
+	case autoplayGIFs = "autoplay_gifs"
+	case showInlineImages = "show_inline_images"
+	case showInviteAvatars = "show_invite_avatars"
+	case codeBlockLineWrap = "code_block_line_wrap"
+	case codeBlockTheme = "code_block_theme"
+	case showHiddenEvents = "show_hidden_events"
+	case showRedactedEvents = "show_redacted_events"
+	case showMembershipEvents = "show_membership_events"
+	case showProfileChanges = "show_profile_changes"
+	case renderURLPreviews = "render_url_previews"
+	case smallReplies = "small_replies"
+	case smallThreads = "small_threads"
+	case showDateSeparators = "show_date_separators"
+	case showRoomEmojiPacks = "show_room_emoji_packs"
+	case hideFingerprint = "hide_fingerprint"
+	case maxImageWidth = "max_image_width"
+	case roomListPreview = "room_list_preview"
+	case roomListStyle = "room_list_style"
+	case pinFavorites = "pin_favorites"
+	case pinLowPriority = "pin_low_priority"
+	case muteLowPriority = "mute_low_priority"
+	case alphabeticalOrder = "alphabetical_order"
+	case lowBandwidth = "low_bandwidth"
+
+	public var id: String { rawValue }
+
+	public var levels: [PreferenceLevel] {
+		switch self {
+		case .showInviteAvatars, .roomListStyle, .pinFavorites, .pinLowPriority, .muteLowPriority, .alphabeticalOrder:
+			[.account, .device]
+		case .lowBandwidth:
+			[.device]
+		default:
+			PreferenceLevel.allCases
+		}
+	}
+
+	public var kind: PreferenceKind {
+		switch self {
+		case .codeBlockTheme: .choice(Self.codeBlockThemes)
+		case .roomListStyle: .choice(["compact", "default", "spacious"])
+		case .maxImageWidth: .number(80...1920)
+		default: .toggle
+		}
+	}
+
+	public var defaultValue: JSONValue {
+		switch self {
+		case .showMediaPreviews, .autoplayGIFs, .showInviteAvatars, .codeBlockLineWrap, .smallReplies, .hideFingerprint,
+			.pinFavorites, .pinLowPriority, .muteLowPriority, .alphabeticalOrder, .lowBandwidth:
+			false
+		case .codeBlockTheme: "auto"
+		case .roomListStyle: "default"
+		case .maxImageWidth: 320
+		default: true
+		}
+	}
+
+	public func isValid(_ value: JSONValue) -> Bool {
+		switch kind {
+		case .toggle: value.bool != nil
+		case .choice(let options): value.string.map(options.contains) ?? false
+		case .number: value.int != nil
+		}
+	}
+
+	public var title: String {
+		switch self {
+		case .sendReadReceipts: "Send read receipts"
+		case .sendTypingNotifications: "Send typing notifications"
+		case .sendBundledURLPreviews: "Send bundled URL previews"
+		case .displayReadReceipts: "Display read receipts"
+		case .showMediaPreviews: "Show image and video previews"
+		case .autoplayGIFs: "Autoplay video GIFs"
+		case .showInlineImages: "Show inline images"
+		case .showInviteAvatars: "Show avatars in invites"
+		case .codeBlockLineWrap: "Code block line wrap"
+		case .codeBlockTheme: "Code block theme"
+		case .showHiddenEvents: "Show hidden events"
+		case .showRedactedEvents: "Show redacted event placeholders"
+		case .showMembershipEvents: "Show membership events"
+		case .showProfileChanges: "Show profile change events"
+		case .renderURLPreviews: "Render URL previews"
+		case .smallReplies: "Compact reply style"
+		case .smallThreads: "Compact thread messages"
+		case .showDateSeparators: "Show date separators"
+		case .showRoomEmojiPacks: "Show room emoji packs"
+		case .hideFingerprint: "Hide fingerprint"
+		case .maxImageWidth: "Max image width"
+		case .roomListPreview: "Previews in room list"
+		case .roomListStyle: "Room list style"
+		case .pinFavorites: "Pin favorites to top"
+		case .pinLowPriority: "Pin low priority to bottom"
+		case .muteLowPriority: "No unreads in low priority"
+		case .alphabeticalOrder: "Alphabetical room list"
+		case .lowBandwidth: "Low bandwidth mode"
+		}
+	}
+
+	public var explanation: String {
+		switch self {
+		case .sendReadReceipts: "If disabled, read receipts are only synced to your own devices."
+		case .sendTypingNotifications: "Should typing notifications be sent to other users?"
+		case .sendBundledURLPreviews: "Should the composer offer fetching URL previews to bundle in outgoing messages?"
+		case .displayReadReceipts: "Should read receipts be shown in the timeline?"
+		case .showMediaPreviews: "If disabled, images and videos are only downloaded and shown after tapping them."
+		case .autoplayGIFs: "Whether GIF-like videos should play in a loop automatically instead of after tapping."
+		case .showInlineImages: "If disabled, custom emojis and other inline images are replaced with their text."
+		case .showInviteAvatars: "If disabled, the avatar of the room or inviter is not shown for invites."
+		case .codeBlockLineWrap: "Whether to wrap long lines in code blocks instead of scrolling horizontally."
+		case .codeBlockTheme: "The syntax highlighting theme to use for code blocks."
+		case .showHiddenEvents: "Whether hidden events should be visible in the timeline."
+		case .showRedactedEvents: "Whether redacted events should leave a placeholder behind in the timeline."
+		case .showMembershipEvents: "Whether membership events should be visible in the timeline."
+		case .showProfileChanges: "Whether profile changes should be visible in the timeline."
+		case .renderURLPreviews: "Whether to show URL previews in the timeline."
+		case .smallReplies: "Whether to show replies as a single line above the message."
+		case .smallThreads: "Whether thread messages should only take a single line in the main timeline."
+		case .showDateSeparators: "Whether messages on different days should have a date separator between them."
+		case .showRoomEmojiPacks: "If disabled, only your personal emoji packs are shown in all rooms."
+		case .hideFingerprint: "Avoid sending data that's easily fingerprintable."
+		case .maxImageWidth: "Maximum width of images in the timeline."
+		case .roomListPreview: "Should the room list have previews of message contents?"
+		case .roomListStyle: "Change how much space room list entries take."
+		case .pinFavorites: "Always keep favorited rooms at the top of the room list."
+		case .pinLowPriority: "Always keep low priority rooms at the bottom of the room list."
+		case .muteLowPriority: "Hide the unread message counter in low priority rooms. Notifications are still counted."
+		case .alphabeticalOrder: "Sort rooms by name instead of recent activity."
+		case .lowBandwidth: "Cache the room list on this device and only fetch changes when connecting."
+		}
+	}
+
+	private static let codeBlockThemes = [
+		"auto", "abap", "algol_nu", "algol", "arduino", "autumn", "average", "base16-snazzy", "borland", "bw",
+		"catppuccin-frappe", "catppuccin-latte", "catppuccin-macchiato", "catppuccin-mocha", "colorful", "doom-one2",
+		"doom-one", "dracula", "emacs", "friendly", "fruity", "github-dark", "github", "gruvbox-light", "gruvbox",
+		"hrdark", "hr_high_contrast", "igor", "lovelace", "manni", "modus-operandi", "modus-vivendi", "monokailight",
+		"monokai", "murphy", "native", "nord", "onedark", "onesenterprise", "paraiso-dark", "paraiso-light", "pastie",
+		"perldoc", "pygments", "rainbow_dash", "rose-pine-dawn", "rose-pine-moon", "rose-pine", "rrt",
+		"solarized-dark256", "solarized-dark", "solarized-light", "swapoff", "tango", "tokyonight-day",
+		"tokyonight-moon", "tokyonight-night", "tokyonight-storm", "trac", "vim", "vs", "vulcan", "witchhazel",
+		"xcode-dark", "xcode",
+	]
+}
+
+/// Holds the raw preference values from all levels and resolves the effective ones.
+@MainActor @Observable
+public final class PreferenceStore {
+	private var account: JSONValue = .object([:])
+	private var device: JSONValue
+	private var roomAccount: [String: JSONValue] = [:]
+	private var roomDevice: [String: JSONValue] = [:]
+	/// Bumped on every change to any level.
+	public private(set) var revision = 0
+	@ObservationIgnored private let defaults: UserDefaults
+	@ObservationIgnored private var loadedRooms: Set<String> = []
+
+	private static let globalKey = "global_prefs"
+	private static func roomKey(_ roomID: String) -> String { "prefs-\(roomID)" }
+
+	public init(defaults: UserDefaults = .standard) {
+		self.defaults = defaults
+		device = Self.load(Self.globalKey, from: defaults)
+	}
+
+	private static func load(_ key: String, from defaults: UserDefaults) -> JSONValue {
+		defaults.data(forKey: key).flatMap { try? JSONValue(parsing: $0) } ?? .object([:])
+	}
+
+	/// Reads the device-specific preferences of a room. Must be called before reading preferences for the room.
+	func loadRoom(_ roomID: String) {
+		guard loadedRooms.insert(roomID).inserted else {
+			return
+		}
+		let stored = Self.load(Self.roomKey(roomID), from: defaults)
+		if !stored.isEmptyObject {
+			roomDevice[roomID] = stored
+		}
+	}
+
+	func setAccount(_ content: JSONValue, roomID: String? = nil) {
+		if let roomID {
+			roomAccount[roomID] = content
+		} else {
+			account = content
+		}
+		revision += 1
+	}
+
+	func clearAccount() {
+		account = .object([:])
+		roomAccount = [:]
+		revision += 1
+	}
+
+	public func content(at level: PreferenceLevel, roomID: String? = nil) -> JSONValue {
+		switch level {
+		case .account: account
+		case .device: device
+		case .roomAccount: roomID.flatMap { roomAccount[$0] } ?? .object([:])
+		case .roomDevice: roomID.flatMap { roomDevice[$0] } ?? .object([:])
+		}
+	}
+
+	public func value(_ preference: Preference, at level: PreferenceLevel, roomID: String? = nil) -> JSONValue? {
+		content(at: level, roomID: roomID)[preference.rawValue].flatMap { preference.isValid($0) ? $0 : nil }
+	}
+
+	public func resolved(_ preference: Preference, roomID: String? = nil) -> JSONValue {
+		for level in preference.levels.reversed() where !level.isRoom || roomID != nil {
+			if let value = value(preference, at: level, roomID: roomID) {
+				return value
+			}
+		}
+		return preference.defaultValue
+	}
+
+	public func bool(_ preference: Preference, roomID: String? = nil) -> Bool {
+		resolved(preference, roomID: roomID).bool ?? false
+	}
+
+	public func int(_ preference: Preference, roomID: String? = nil) -> Int {
+		resolved(preference, roomID: roomID).int ?? 0
+	}
+
+	public func string(_ preference: Preference, roomID: String? = nil) -> String {
+		resolved(preference, roomID: roomID).string ?? ""
+	}
+
+	/// Changes a device-level preference. Account-level ones have to go through `Client`.
+	func setLocal(_ preference: Preference, _ value: JSONValue?, roomID: String?) {
+		let key = roomID.map(Self.roomKey) ?? Self.globalKey
+		let updated = content(at: roomID == nil ? .device : .roomDevice, roomID: roomID)
+			.setting(preference.rawValue, value)
+		if let roomID {
+			roomDevice[roomID] = updated
+		} else {
+			device = updated
+		}
+		if updated.isEmptyObject {
+			defaults.removeObject(forKey: key)
+		} else {
+			defaults.set(updated.serialized(), forKey: key)
+		}
+		revision += 1
+	}
+}

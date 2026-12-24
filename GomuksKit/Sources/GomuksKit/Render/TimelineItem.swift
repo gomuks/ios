@@ -1,0 +1,202 @@
+import Foundation
+
+public enum BodyKind: Sendable, Hashable {
+	case text
+	case media
+	case gallery
+	case location
+	case poll
+	case redacted
+	case encrypted
+	case unknownMessage
+	case state
+	case hidden
+
+	/// Events that are shown on a single line without a separate sender name.
+	public var isSmall: Bool { self == .state || self == .hidden }
+
+	public init(_ event: Event, isRedacted: Bool) {
+		self = Self.resolve(event, isRedacted: isRedacted)
+	}
+
+	private static func resolve(_ event: Event, isRedacted: Bool) -> BodyKind {
+		if event.relationType == "m.replace" {
+			return .hidden
+		}
+		if let stateKey = event.stateKey {
+			switch event.type {
+			case "m.room.name", "m.room.topic", "m.room.avatar", EventType.pinnedEvents:
+				return stateKey.isEmpty && !isRedacted ? .state : .hidden
+			case "m.room.server_acl", EventType.powerLevels, "m.room.tombstone":
+				return stateKey.isEmpty ? .state : .hidden
+			case EventType.member, "m.policy.rule.user", "m.policy.rule.room", "m.policy.rule.server":
+				return stateKey.isEmpty ? .hidden : .state
+			default:
+				return .hidden
+			}
+		}
+		switch event.type {
+		case EventType.message, EventType.sticker, EventType.pollStart, EventType.encrypted:
+			if isRedacted {
+				return .redacted
+			}
+		default:
+			return .hidden
+		}
+		switch event.type {
+		case EventType.sticker: return .media
+		case EventType.pollStart: return .poll
+		case EventType.encrypted: return event.isEncrypted ? .hidden : .encrypted
+		default: break
+		}
+		switch event.messageType {
+		case "m.text", "m.notice", "m.emote": return .text
+		case "m.image", "m.video", "m.audio", "m.file": return .media
+		case "m.gallery", "dm.filament.gallery":
+			return (event.content["items"] ?? event.content["itemtypes"])?.array == nil ? .unknownMessage : .gallery
+		case "m.location": return .location
+		default: return .unknownMessage
+		}
+	}
+}
+
+public struct PerMessageProfile: Sendable, Hashable {
+	public let id: String
+	public let displayName: String?
+	public let avatarURL: String?
+
+	public init?(_ event: Event) {
+		guard event.type == EventType.message || event.type == EventType.sticker,
+			let profile = event.content["com.beeper.per_message_profile"], let id = profile["id"]?.nonEmptyString
+		else {
+			return nil
+		}
+		self.id = id
+		displayName = profile["displayname"]?.nonEmptyString
+		avatarURL = profile["avatar_file"]?["url"]?.nonEmptyString ?? profile["avatar_url"]?.nonEmptyString
+	}
+}
+
+public struct TimelineItem: Sendable, Identifiable {
+	public let event: Event
+	public let kind: BodyKind
+	public let isRedacted: Bool
+	/// False if the message should be visually grouped with the previous one.
+	public let showsSender: Bool
+	public let startsNewDay: Bool
+	/// True for thread messages that should be collapsed into one line.
+	public let isCompactThreadMessage: Bool
+	/// This event and any hidden events after it, whose read receipts should be shown on this event.
+	public internal(set) var receiptEventIDs: [String]
+
+	public var id: EventRowID { event.rowID }
+}
+
+@MainActor
+public struct TimelineBuilder {
+	public struct Options {
+		public var isThread = false
+		public init(isThread: Bool = false) {
+			self.isThread = isThread
+		}
+	}
+
+	private let room: RoomStore
+	private let options: Options
+	private let showHidden, showRedacted, showMembership, showProfileChanges, smallThreads, dateSeparators: Bool
+	private let redactLevel: Int
+	private let powerLevels: PowerLevels
+
+	private static let sameSenderInterval = 15 * 60 * 1000
+
+	public init(room: RoomStore, preferences: PreferenceStore, options: Options = Options()) {
+		self.room = room
+		self.options = options
+		let id = room.roomID
+		showHidden = preferences.bool(.showHiddenEvents, roomID: id)
+		showRedacted = preferences.bool(.showRedactedEvents, roomID: id)
+		showMembership = preferences.bool(.showMembershipEvents, roomID: id)
+		showProfileChanges = preferences.bool(.showProfileChanges, roomID: id)
+		smallThreads = preferences.bool(.smallThreads, roomID: id) && !options.isThread
+		dateSeparators = preferences.bool(.showDateSeparators, roomID: id)
+		powerLevels = room.powerLevels
+		redactLevel = powerLevels.level(for: .redact)
+	}
+
+	public func build(_ events: [Event]) -> [TimelineItem] {
+		var output: [TimelineItem] = []
+		output.reserveCapacity(events.count)
+		let calendar = Calendar.current
+		var day: DateInterval?
+		for event in events {
+			let isRedacted = isRedacted(event)
+			let kind = BodyKind(event, isRedacted: isRedacted)
+			guard !shouldHide(event, kind: kind) else {
+				if !output.isEmpty {
+					output[output.count - 1].receiptEventIDs.append(event.eventID)
+				}
+				continue
+			}
+			let isNewDay = day.map { !($0.start..<$0.end).contains(event.date) } ?? true
+			if isNewDay {
+				day = calendar.dateInterval(of: .day, for: event.date)
+			}
+			let startsNewDay = dateSeparators && isNewDay
+			output.append(TimelineItem(
+				event: event, kind: kind, isRedacted: isRedacted,
+				showsSender: startsNewDay || !isGrouped(event, kind: kind, with: output.last),
+				startsNewDay: startsNewDay,
+				isCompactThreadMessage: smallThreads && event.threadRoot != nil && !kind.isSmall && !isRedacted,
+				receiptEventIDs: [event.eventID]
+			))
+		}
+		return output
+	}
+
+	public func isRedacted(_ event: Event) -> Bool {
+		if event.isViewingRedacted {
+			return false
+		} else if event.redactedBy != nil {
+			return true
+		}
+		// MSC4293: bans can redact all messages from the banned user.
+		guard let member = room.stateEvent(EventType.member, event.sender),
+			member.content["org.matrix.msc4293.redact_events"]?.bool == true,
+			member.content["membership"]?.string == "ban"
+		else {
+			return false
+		}
+		return redactLevel <= powerLevels.level(of: member.sender)
+	}
+
+	private func isGrouped(_ event: Event, kind: BodyKind, with previous: TimelineItem?) -> Bool {
+		guard let previous, !kind.isSmall, !previous.kind.isSmall else {
+			return false
+		}
+		return previous.event.sender == event.sender
+			&& previous.event.timestamp + Self.sameSenderInterval > event.timestamp
+			&& PerMessageProfile(previous.event)?.id == PerMessageProfile(event)?.id
+			&& previous.event.threadRoot == event.threadRoot
+	}
+
+	private func shouldHide(_ event: Event, kind: BodyKind) -> Bool {
+		if event.type == EventType.member {
+			let isProfileChange = event.previousContent?["membership"]?.string == event.content["membership"]?.string
+			if !showMembership || (!showProfileChanges && isProfileChange) {
+				return true
+			}
+		}
+		let isUnredactable = [EventType.powerLevels, EventType.create, EventType.member].contains(event.type)
+		if event.redactedBy != nil, !showRedacted, !isUnredactable {
+			return true
+		}
+		return !showHidden && isHidden(event, kind: kind)
+	}
+
+	private func isHidden(_ event: Event, kind: BodyKind) -> Bool {
+		if event.type == EventType.member, let previous = event.previousContent {
+			return MemberProfile(previous) == MemberProfile(event.content)
+		}
+		return kind == .hidden || event.type == "m.room.server_acl"
+	}
+}
