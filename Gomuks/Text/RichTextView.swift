@@ -96,10 +96,7 @@ private struct BlockView: View {
 			}
 			.fixedSize(horizontal: false, vertical: true)
 		case .math(let source):
-			ScrollView(.horizontal) {
-				Text(source).font(.body.monospaced())
-			}
-			.scrollIndicators(.hidden)
+			MathBlock(source: source)
 		case .image(let image):
 			InlineMediaView(image: image)
 		}

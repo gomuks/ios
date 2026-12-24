@@ -9,6 +9,7 @@ struct InlineText: View {
 	@Environment(Session.self) private var session
 	@Environment(\.richTextOptions) private var options
 	@ScaledMetric(relativeTo: .body) private var emojiSize = 20.0
+	@ScaledMetric(relativeTo: .body) private var mathSize = 17.0
 	@State private var images: [ContentURI: UIImage] = [:]
 
 	private static let bigEmojiScale = 2.0
@@ -20,11 +21,7 @@ struct InlineText: View {
 	}
 
 	private var hasHiddenSpoilers: Bool {
-		content.contains { inline in
-			switch inline {
-			case .text(_, let style), .image(_, let style): isHidden(style)
-			}
-		}
+		content.contains { isHidden($0.style) }
 	}
 
 	private var hasPills: Bool {
@@ -37,6 +34,7 @@ struct InlineText: View {
 		Group {
 			if hasPills || hasHiddenSpoilers {
 				text.textRenderer(DecoratedTextRenderer())
+					.accessibilityRepresentation { spokenText }
 			} else {
 				text
 			}
@@ -57,6 +55,24 @@ struct InlineText: View {
 		.font(options.bigEmoji ? .system(size: emojiSize * Self.bigEmojiScale) : font)
 	}
 
+	/// VoiceOver ignores labels inside text, so hidden spoilers have to be replaced instead.
+	private var spokenText: Text {
+		var previousSpoiler: Int?
+		return content.reduce(Text(verbatim: "")) { text, inline in
+			guard isHidden(inline.style), let spoiler = inline.style.spoiler else {
+				previousSpoiler = nil
+				return Text("\(text)\(render(inline))")
+			}
+			defer { previousSpoiler = spoiler }
+			guard previousSpoiler != spoiler else {
+				return text
+			}
+			var placeholder = AttributedString("Hidden spoiler")
+			placeholder.link = SpoilerLink.url(spoiler)
+			return Text("\(text)\(Text(placeholder))")
+		}
+	}
+
 	private func render(_ inline: Inline) -> Text {
 		switch inline {
 		case .text(let content, let style):
@@ -69,6 +85,16 @@ struct InlineText: View {
 				.baselineOffset(emojiSize * (options.bigEmoji ? 0 : -0.2))
 				.accessibilityLabel(image.alt)
 			return isHidden(style) ? icon.customAttribute(SpoilerAttribute()) : icon
+		case .math(let source, let style):
+			guard let rendered = MathImage.render(source, isBlock: false, size: mathSize) else {
+				var style = style
+				style.traits.insert(.code)
+				return render(source, style)
+			}
+			let formula = Text(Image(uiImage: rendered.image))
+				.baselineOffset(-rendered.descent)
+				.accessibilityLabel(source)
+			return isHidden(style) ? formula.customAttribute(SpoilerAttribute()) : formula
 		}
 	}
 
@@ -114,9 +140,7 @@ struct InlineText: View {
 		if isHidden(style), let spoiler = style.spoiler {
 			string.link = SpoilerLink.url(spoiler)
 			string.backgroundColor = nil
-			return Text(string)
-				.customAttribute(SpoilerAttribute())
-				.accessibilityLabel("Hidden spoiler")
+			return Text(string).customAttribute(SpoilerAttribute())
 		}
 		string.link = style.link
 		if style.isPill, let link = style.link {

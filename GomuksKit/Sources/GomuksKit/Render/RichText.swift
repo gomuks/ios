@@ -49,6 +49,14 @@ public struct ImageSize: Hashable, Sendable {
 public enum Inline: Hashable, Sendable {
 	case text(String, TextStyle)
 	case image(InlineImage, TextStyle)
+	/// A formula in LaTeX.
+	case math(String, TextStyle)
+
+	public var style: TextStyle {
+		switch self {
+		case .text(_, let style), .image(_, let style), .math(_, let style): style
+		}
+	}
 }
 
 public struct CodeToken: Hashable, Sendable {
@@ -135,7 +143,7 @@ private struct RichTextBuilder {
 			switch block {
 			case .paragraph(let content), .heading(_, let content): output += content
 			case .image(let image): output.append(.image(image, TextStyle()))
-			case .math(let source): output.append(.text(source, TextStyle()))
+			case .math(let source): output.append(.math(source, TextStyle()))
 			default: break
 			}
 		}
@@ -196,8 +204,7 @@ private struct RichTextBuilder {
 			if element.attributes["displaymode"] == "block" {
 				collector.append(block: .math(source))
 			} else {
-				inner.traits.insert(.code)
-				collector.append(source, inner)
+				collector.append(math: source, style)
 			}
 			return
 		case "br":
@@ -396,6 +403,11 @@ private struct RichTextBuilder {
 
 		mutating func append(_ image: InlineImage, _ style: TextStyle) {
 			inlines.append(.image(image, style))
+			endsWithSpace = false
+		}
+
+		mutating func append(math source: String, _ style: TextStyle) {
+			inlines.append(.math(source, style))
 			endsWithSpace = false
 		}
 
