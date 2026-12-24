@@ -1,0 +1,135 @@
+import GomuksKit
+import Observation
+import SwiftUI
+
+/// Screens that are presented on top of the main navigation.
+enum Panel: Hashable, Identifiable {
+	case settings
+	case room(String)
+	case members(String)
+	case pinnedMessages(String)
+	case user(String, roomID: String?)
+	case roomPreview(String, via: [String])
+	case thread(roomID: String, rootID: String)
+	case source(roomID: String, EventRowID)
+	case editHistory(roomID: String, EventRowID)
+	case roomState(String)
+
+	var id: Self { self }
+}
+
+/// Everything that belongs to one logged in account, including the navigation state.
+@MainActor @Observable
+final class Session {
+	let client: Client
+	let media: MediaLoader
+	let audio = AudioController()
+	let codeThemes: CodeThemeLoader
+
+	var filter: RoomFilter? = .all
+	var selectedRoomID: String? {
+		didSet {
+			client.store.activeRoomID = selectedRoomID
+		}
+	}
+	var panel: Panel?
+	var errorMessage: String?
+	/// An event that should be scrolled to once its room is open.
+	var jumpTarget: (roomID: String, eventID: String)?
+
+	@ObservationIgnored private var pauseTask: Task<Void, Never>?
+	@ObservationIgnored private var roomContexts: [String: RoomContext] = [:]
+
+	var store: StateStore { client.store }
+	var preferences: PreferenceStore { client.preferences }
+
+	init(connection: BackendConnection) {
+		client = Client(connection: connection)
+		media = MediaLoader(connection: connection)
+		codeThemes = CodeThemeLoader(connection: connection)
+	}
+
+	func scenePhaseChanged(to phase: ScenePhase) {
+		switch phase {
+		case .active:
+			let pausing = pauseTask
+			pauseTask = nil
+			Task {
+				await pausing?.value
+				client.start()
+			}
+		case .background:
+			// Without the background task the system could suspend the app before the cache has been saved.
+			let identifier = UIApplication.shared.beginBackgroundTask()
+			pauseTask = Task {
+				await client.pause()
+				UIApplication.shared.endBackgroundTask(identifier)
+			}
+		default:
+			break
+		}
+	}
+
+	func destroy() async {
+		audio.stop()
+		await client.reset()
+		await media.clear()
+		RoomContext.deleteDrafts()
+	}
+
+	/// Runs an action and shows an alert if it fails.
+	func perform(_ action: @escaping @MainActor () async throws -> Void) {
+		Task {
+			do {
+				try await action()
+			} catch is CancellationError {
+			} catch {
+				errorMessage = error.localizedDescription
+			}
+		}
+	}
+
+	func context(for room: RoomStore) -> RoomContext {
+		if let context = roomContexts[room.roomID], context.room === room {
+			return context
+		}
+		let context = RoomContext(room: room, client: client)
+		roomContexts[room.roomID] = context
+		return context
+	}
+
+	// MARK: Navigation
+
+	func openRoom(_ roomID: String, eventID: String? = nil) {
+		panel = nil
+		if let eventID {
+			jumpTarget = (roomID, eventID)
+		}
+		selectedRoomID = roomID
+	}
+
+	/// Opens a Matrix link inside the app. Returns false if the link should be opened elsewhere.
+	@discardableResult
+	func open(_ url: URL, from roomID: String? = nil) -> Bool {
+		guard let uri = MatrixURI(url) else {
+			return false
+		}
+		if uri.identifier.hasPrefix("@") {
+			panel = .user(uri.identifier, roomID: roomID)
+		} else if let joined = store.roomID(for: uri.identifier) {
+			openRoom(joined, eventID: uri.eventID)
+		} else {
+			panel = .roomPreview(uri.identifier, via: uri.via)
+		}
+		return true
+	}
+}
+
+extension StateStore {
+	fileprivate func roomID(for identifier: String) -> String? {
+		if identifier.hasPrefix("!") {
+			return room(identifier) == nil ? nil : identifier
+		}
+		return roomList.lazy.compactMap { self.room($0.roomID) }.first { $0.meta.canonicalAlias == identifier }?.roomID
+	}
+}
