@@ -65,6 +65,37 @@ struct StoreTests {
 		#expect(room.timeline.compactMap { $0.content["body"]?.string } == ["edited", "world"])
 	}
 
+	@Test func keepsCommandOutputInPlace() throws {
+		func outgoing(_ rowID: Int, _ text: String, sender: String) throws -> Event {
+			try #require(Event(event(rowID, text, ["sender": .string(sender), "timeline_rowid": 0])))
+		}
+		sync(["rooms": ["!a": [
+			"meta": meta("!a", name: "A", timestamp: 1), "events": [event(1, "first")],
+			"timeline": [["timeline_rowid": 1, "event_rowid": 1]],
+		]]])
+		let room = try #require(store.rooms["!a"])
+		func texts() -> [String] { room.timeline.compactMap { $0.content["body"]?.string } }
+
+		room.applyOutgoing(try outgoing(2, "sending", sender: "@me:example.com"))
+		room.applyOutgoing(try outgoing(-1, "output", sender: "@gomuks"))
+		room.applyOutgoing(try outgoing(-2, "more output", sender: "@gomuks"))
+		#expect(texts() == ["first", "sending", "output", "more output"])
+
+		sync(["rooms": ["!a": [
+			"events": [event(3, "other"), event(2, "sent"), event(4, "last")],
+			"timeline": [
+				["timeline_rowid": 2, "event_rowid": 3], ["timeline_rowid": 3, "event_rowid": 2],
+				["timeline_rowid": 4, "event_rowid": 4],
+			],
+		]]])
+		#expect(texts() == ["first", "other", "sent", "output", "more output", "last"])
+
+		room.applyOutgoing(try outgoing(5, "failed", sender: "@me:example.com"))
+		room.applyOutgoing(try outgoing(-3, "third output", sender: "@gomuks"))
+		room.removeFailedEvent(5)
+		#expect(texts() == ["first", "other", "sent", "output", "more output", "last", "third output"])
+	}
+
 	@Test func movesReceiptsForward() throws {
 		sync(["rooms": ["!a": [
 			"meta": meta("!a", name: "A", timestamp: 1),

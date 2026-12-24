@@ -37,6 +37,8 @@ public final class RoomStore: Identifiable {
 
 	@ObservationIgnored private(set) var rows: [TimelineRow] = []
 	@ObservationIgnored private var pendingEvents: [EventRowID] = []
+	/// Output of commands, which only exists locally, and the events that it's displayed after.
+	@ObservationIgnored private var commandOutputs: [(rowID: EventRowID, previous: EventRowID?)] = []
 	@ObservationIgnored private var state: [String: [String: EventRowID]] = [:]
 	@ObservationIgnored private var eventsByRowID: [EventRowID: Event] = [:]
 	@ObservationIgnored private var rowIDsByEventID: [String: EventRowID] = [:]
@@ -228,6 +230,7 @@ public final class RoomStore: Identifiable {
 			pollResponses = [:]
 			rows = sync.timeline ?? []
 			pendingEvents = []
+			commandOutputs = []
 		} else if let timeline = sync.timeline {
 			rows.append(contentsOf: timeline)
 		}
@@ -323,13 +326,26 @@ public final class RoomStore: Identifiable {
 	}
 
 	func rebuildTimeline() {
-		timeline = rows.compactMap { row in
+		var events = rows.compactMap { row -> Event? in
 			guard var event = eventsByRowID[row.eventRowID] else {
 				return nil
 			}
 			event.timelineRowID = row.timelineRowID
 			return event
 		} + pendingEvents.compactMap { eventsByRowID[$0] }
+		for (rowID, previous) in commandOutputs {
+			guard let output = eventsByRowID[rowID] else {
+				continue
+			}
+			if let previous {
+				if let index = events.lastIndex(where: { $0.rowID == previous }) {
+					events.insert(output, at: index + 1)
+				}
+			} else {
+				events.insert(output, at: 0)
+			}
+		}
+		timeline = events
 	}
 
 	private func stateChanged() {
@@ -385,7 +401,11 @@ public final class RoomStore: Identifiable {
 		guard eventsByRowID[event.rowID] == nil else {
 			return
 		}
-		pendingEvents.append(event.rowID)
+		if event.sender == BotCommand.gomuksSource {
+			commandOutputs.append((event.rowID, timeline.last?.rowID))
+		} else {
+			pendingEvents.append(event.rowID)
+		}
 		apply(event, pending: true)
 		rebuildTimeline()
 	}
@@ -399,6 +419,12 @@ public final class RoomStore: Identifiable {
 	}
 
 	func removeFailedEvent(_ rowID: EventRowID) {
+		if let index = timeline.firstIndex(where: { $0.rowID == rowID }) {
+			let previous = index > 0 ? timeline[index - 1].rowID : nil
+			for output in commandOutputs.indices where commandOutputs[output].previous == rowID {
+				commandOutputs[output].previous = previous
+			}
+		}
 		pendingEvents.removeAll { $0 == rowID }
 		rebuildTimeline()
 	}
@@ -484,6 +510,7 @@ public final class RoomStore: Identifiable {
 		rowIDsByEventID = Dictionary(keep.values.map { ($0.eventID, $0.rowID) }) { _, last in last }
 		rows = []
 		pendingEvents = []
+		commandOutputs = []
 		receiptsByEvent = [:]
 		receiptsByUser = [:]
 		requestedMembers = []
