@@ -37,13 +37,38 @@ struct EventBody: View {
 	}
 }
 
+/// Views are updated much more often than the content of messages, so parsed messages are kept in memory.
+@MainActor
+private enum RichTextCache {
+	private final class Entry {
+		let text: RichText
+		init(_ text: RichText) { self.text = text }
+	}
+
+	private static let cache = {
+		let cache = NSCache<NSString, Entry>()
+		cache.countLimit = 1000
+		return cache
+	}()
+
+	static func text(_ event: Event) -> RichText {
+		let key = "\(event.roomID) \(event.rowID) \(event.revision)" as NSString
+		if let entry = cache.object(forKey: key) {
+			return entry.text
+		}
+		let text = RichText(event.localContent, fallback: event.content["body"]?.string ?? "")
+		cache.setObject(Entry(text), forKey: key)
+		return text
+	}
+}
+
 struct TextBody: View {
 	let event: Event
 	let room: RoomStore
 
 	var body: some View {
 		let content = RichTextView(
-			text: RichText(event.localContent, fallback: event.content["body"]?.string ?? ""), roomID: room.roomID,
+			text: RichTextCache.text(event), roomID: room.roomID,
 			bigEmoji: event.localContent?.bigEmoji ?? false
 		)
 		switch event.messageType {

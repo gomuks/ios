@@ -115,6 +115,8 @@ struct TimelineView: UIViewRepresentable {
 						.environment(session)
 						.environment(session.client)
 						.scaleEffect(y: -1)
+						// Reused cells would otherwise keep state from the previous message, such as revealed images.
+						.id(id)
 				}
 				.margins(.vertical, 0)
 				.margins(.horizontal, 12)
@@ -330,6 +332,9 @@ struct TimelineView: UIViewRepresentable {
 	/// SwiftUI content can be measured slightly differently on each layout pass due to pixel rounding,
 	/// which would make the collection view get stuck in a layout loop.
 	private final class StableCell: UICollectionViewListCell {
+		/// Rows would otherwise grow and shrink while scrolling past the edges of the screen.
+		override var safeAreaInsets: UIEdgeInsets { .zero }
+
 		override func preferredLayoutAttributesFitting(
 			_ attributes: UICollectionViewLayoutAttributes
 		) -> UICollectionViewLayoutAttributes {
