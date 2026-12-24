@@ -186,6 +186,14 @@ struct TimelineView: UIViewRepresentable {
 			}
 		}
 
+		/// Cells can be stuck with an estimated height if they're skipped over while scrolling to an event.
+		private func remeasureVisibleCells() {
+			var snapshot = dataSource.snapshot()
+			snapshot.reconfigureItems(collectionView.indexPathsForVisibleItems.compactMap(dataSource.itemIdentifier))
+			applyKeepingPosition(snapshot)
+			redrawVisibleCells()
+		}
+
 		private func applyKeepingPosition(_ snapshot: NSDiffableDataSourceSnapshot<Int, ItemID>) {
 			let top = collectionView.contentOffset.y + collectionView.contentInset.top
 			let anchor = collectionView.indexPathsForVisibleItems.sorted().first { indexPath in
@@ -229,6 +237,7 @@ struct TimelineView: UIViewRepresentable {
 				collectionView.scrollToItem(at: indexPath, at: .centeredVertically, animated: false)
 				collectionView.layoutIfNeeded()
 				collectionView.scrollToItem(at: indexPath, at: .centeredVertically, animated: false)
+				Task { remeasureVisibleCells() }
 			} else {
 				collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.contentInset.top), animated: true)
 			}
