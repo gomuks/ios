@@ -52,6 +52,9 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * `Session` holds everything for the logged in account, including navigation. Sheets are `Panel` values: add a case
   and handle it in `PanelView`. Run failable actions from views with `session.perform`, which shows an alert on errors.
 * `RoomContext` is the UI state of one open room or thread: draft, reply, edit, attachment and scroll requests.
+* Push notifications: `PushManager` registers the device, `AppDelegate` handles notification actions and background
+  pushes, and the `GomuksNotifications` extension decrypts and displays messages. The extension gets the credentials and
+  the encryption key through a shared keychain group, and must stay below the 24 MB memory limit of the system.
 * Preferences use the same keys and defaults as web, except that low bandwidth mode is enabled by default. Don't add one to `Preference` before something uses it.
 * Message HTML comes from the backend's `sanitized_html`, and is parsed into `RichText` and rendered natively. Don't
   use web views.
@@ -68,6 +71,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * Build backend URLs with `BackendConnection.url(_:query:)`. Go drops query parameters with an unencoded `;`, which
   `URLComponents` doesn't escape.
 * Media players can't use the auth cookie, so they need the URL from `playableMediaURL`.
+* `xcrun simctl push` displays notifications without running the service extension, so changes to it have to be tested
+  with real pushes. Notification permission isn't requested when logging in with the UI test environment variables.
 * Columns of a split view can have a compact size class on iPad. Read `horizontalSizeClass` in `MainView` instead.
 * User-installed root certificates must keep working, so don't replace the default server trust evaluation.
 * The project file uses synchronized folders, which means new files don't need to be added to it.

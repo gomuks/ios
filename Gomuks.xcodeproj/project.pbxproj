@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		A00000000000000000000001 /* GomuksKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000002 /* GomuksKit */; };
+		A00000000000000000000041 /* GomuksKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000042 /* GomuksKit */; };
+		A00000000000000000000043 /* GomuksNotifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A00000000000000000000044 /* GomuksNotifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -18,12 +20,34 @@
 			remoteGlobalIDString = A00000000000000000000020;
 			remoteInfo = Gomuks;
 		};
+		A00000000000000000000045 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000010 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A00000000000000000000040;
+			remoteInfo = GomuksNotifications;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A00000000000000000000046 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A00000000000000000000043 /* GomuksNotifications.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A00000000000000000000004 /* Gomuks.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Gomuks.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000005 /* GomuksUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GomuksUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A0000000000000000000000B /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+		A00000000000000000000044 /* GomuksNotifications.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GomuksNotifications.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -34,6 +58,13 @@
 			);
 			target = A00000000000000000000020 /* Gomuks */;
 		};
+		A00000000000000000000047 /* Exceptions for "GomuksNotifications" folder in "GomuksNotifications" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A00000000000000000000040 /* GomuksNotifications */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -43,6 +74,14 @@
 				A00000000000000000000006 /* Exceptions for "Gomuks" folder in "Gomuks" target */,
 			);
 			path = Gomuks;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000048 /* GomuksNotifications */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A00000000000000000000047 /* Exceptions for "GomuksNotifications" folder in "GomuksNotifications" target */,
+			);
+			path = GomuksNotifications;
 			sourceTree = "<group>";
 		};
 		A00000000000000000000008 /* GomuksUITests */ = {
@@ -68,6 +107,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A00000000000000000000049 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000000000000000000041 /* GomuksKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -76,6 +123,7 @@
 			children = (
 				A0000000000000000000000B /* Config.xcconfig */,
 				A00000000000000000000007 /* Gomuks */,
+				A00000000000000000000048 /* GomuksNotifications */,
 				A00000000000000000000008 /* GomuksUITests */,
 				A0000000000000000000000A /* Products */,
 			);
@@ -88,6 +136,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000004 /* Gomuks.app */,
+				A00000000000000000000044 /* GomuksNotifications.appex */,
 				A00000000000000000000005 /* GomuksUITests.xctest */,
 			);
 			name = Products;
@@ -103,10 +152,12 @@
 				A00000000000000000000022 /* Sources */,
 				A00000000000000000000021 /* Frameworks */,
 				A00000000000000000000023 /* Resources */,
+				A00000000000000000000046 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A0000000000000000000004C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A00000000000000000000007 /* Gomuks */,
@@ -118,6 +169,29 @@
 			productName = Gomuks;
 			productReference = A00000000000000000000004 /* Gomuks.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A00000000000000000000040 /* GomuksNotifications */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A0000000000000000000004D /* Build configuration list for PBXNativeTarget "GomuksNotifications" */;
+			buildPhases = (
+				A0000000000000000000004B /* Sources */,
+				A00000000000000000000049 /* Frameworks */,
+				A0000000000000000000004A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A00000000000000000000048 /* GomuksNotifications */,
+			);
+			name = GomuksNotifications;
+			packageProductDependencies = (
+				A00000000000000000000042 /* GomuksKit */,
+			);
+			productName = GomuksNotifications;
+			productReference = A00000000000000000000044 /* GomuksNotifications.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		A00000000000000000000030 /* GomuksUITests */ = {
 			isa = PBXNativeTarget;
@@ -173,6 +247,7 @@
 			projectRoot = "";
 			targets = (
 				A00000000000000000000020 /* Gomuks */,
+				A00000000000000000000040 /* GomuksNotifications */,
 				A00000000000000000000030 /* GomuksUITests */,
 			);
 		};
@@ -187,6 +262,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A00000000000000000000033 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A0000000000000000000004A /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -210,6 +292,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A0000000000000000000004B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -217,6 +306,11 @@
 			isa = PBXTargetDependency;
 			target = A00000000000000000000020 /* Gomuks */;
 			targetProxy = A00000000000000000000003 /* PBXContainerItemProxy */;
+		};
+		A0000000000000000000004C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A00000000000000000000040 /* GomuksNotifications */;
+			targetProxy = A00000000000000000000045 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -324,6 +418,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Gomuks/Gomuks.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
@@ -354,6 +449,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Gomuks/Gomuks.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
@@ -401,6 +497,50 @@
 			};
 			name = Release;
 		};
+		A0000000000000000000004E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = GomuksNotifications/GomuksNotifications.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = GomuksNotifications/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = gomuks;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.gomuks.ios.notifications;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		A0000000000000000000004F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = GomuksNotifications/GomuksNotifications.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = GomuksNotifications/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = gomuks;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.gomuks.ios.notifications;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -431,6 +571,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A0000000000000000000004D /* Build configuration list for PBXNativeTarget "GomuksNotifications" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A0000000000000000000004E /* Debug */,
+				A0000000000000000000004F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -442,6 +591,10 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		A00000000000000000000002 /* GomuksKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GomuksKit;
+		};
+		A00000000000000000000042 /* GomuksKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = GomuksKit;
 		};

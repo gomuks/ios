@@ -6,6 +6,7 @@ import Observation
 @MainActor @Observable
 final class Account {
 	private(set) var session: Session?
+	let push = PushManager()
 
 	init() {
 		#if DEBUG
@@ -14,13 +15,13 @@ final class Account {
 			return
 		}
 		#endif
-		if let credentials = CredentialStore.load() {
+		if let credentials = KeychainItem.credentials.load() {
 			session = Session(connection: Self.connect(credentials))
 		}
 	}
 
 	private static func connect(_ credentials: Credentials) -> BackendConnection {
-		BackendConnection(credentials: credentials) { CredentialStore.save($0) }
+		BackendConnection(credentials: credentials) { KeychainItem.credentials.save($0) }
 	}
 
 	func logIn(server: URL, username: String, password: String) async throws {
@@ -37,8 +38,20 @@ final class Account {
 			return
 		}
 		self.session = nil
+		await push.deactivate(client: session.client)
 		await session.destroy()
-		CredentialStore.delete()
+		KeychainItem.credentials.delete()
+	}
+
+	/// Runs whenever the app has finished connecting to the backend.
+	func connected() async {
+		#if DEBUG
+		// Permission prompts would get in the way of UI tests.
+		guard Self.debugCredentials == nil else {
+			return
+		}
+		#endif
+		await push.activate()
 	}
 
 	#if DEBUG

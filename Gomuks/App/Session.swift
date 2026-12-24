@@ -119,6 +119,20 @@ final class Session {
 		selectedRoomID = roomID
 	}
 
+	func open(_ notification: MessageNotification) {
+		openRoom(notification.roomID)
+		Task {
+			// The message can only be found after the app has reconnected.
+			for _ in 0..<150 where selectedRoomID == notification.roomID {
+				if store.room(notification.roomID)?.event(notification.eventID) != nil {
+					jumpTarget = (notification.roomID, notification.eventID)
+					return
+				}
+				try? await Task.sleep(for: .milliseconds(100))
+			}
+		}
+	}
+
 	/// Opens a Matrix link inside the app. Returns false if the link should be opened elsewhere.
 	@discardableResult
 	func open(_ url: URL, from roomID: String? = nil) -> Bool {

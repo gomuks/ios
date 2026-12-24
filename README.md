@@ -22,6 +22,11 @@ Don't choose the team in Xcode's signing settings, as that would save it in the 
 DEVELOPMENT_TEAM = ABCDE12345
 ```
 
+### Push notifications
+Pushes are sent by the backend through `push.gomuks.app`, which only has keys for the official bundle ID. The content
+is encrypted, so the gateway and Apple only see that there's a new message. Builds with another bundle ID need their own
+[push gateway](https://github.com/gomuks/push), and `pushGateway` in `Client.swift` has to be changed to its address.
+
 ### TestFlight
 GitLab CI uploads tags to TestFlight automatically, and commits on the main branch when the `testflight` job is started
 manually. It needs a macOS runner with Xcode and the following variables:
@@ -34,6 +39,7 @@ manually. It needs a macOS runner with Xcode and the following variables:
 * `GomuksKit` is a Swift package with everything that doesn't depend on UIKit: the backend connection, state store,
   preferences, HTML parser and timeline logic. Its tests can be run on macOS with `swift test`.
 * `Gomuks` is the app itself. It's mostly SwiftUI, with a flipped `UICollectionView` for the timeline.
+* `GomuksNotifications` is the notification service extension, which decrypts pushes before they're displayed.
 * `GomuksUITests` walks through the app using a real backend and takes screenshots.
 
 ### UI tests

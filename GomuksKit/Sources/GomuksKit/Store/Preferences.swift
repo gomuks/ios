@@ -178,10 +178,15 @@ public final class PreferenceStore {
 
 	private static let globalKey = "global_prefs"
 	private static func roomKey(_ roomID: String) -> String { "prefs-\(roomID)" }
+	private static let accountKey = "account_prefs"
+	private static let roomAccountKey = "room_account_prefs"
 
 	public init(defaults: UserDefaults = .standard) {
 		self.defaults = defaults
 		device = Self.load(Self.globalKey, from: defaults)
+		// Notification actions need account preferences before connecting to the backend.
+		account = Self.load(Self.accountKey, from: defaults)
+		roomAccount = Self.load(Self.roomAccountKey, from: defaults).object ?? [:]
 	}
 
 	private static func load(_ key: String, from defaults: UserDefaults) -> JSONValue {
@@ -202,8 +207,10 @@ public final class PreferenceStore {
 	func setAccount(_ content: JSONValue, roomID: String? = nil) {
 		if let roomID {
 			roomAccount[roomID] = content
+			defaults.set(JSONValue.object(roomAccount).serialized(), forKey: Self.roomAccountKey)
 		} else {
 			account = content
+			defaults.set(content.serialized(), forKey: Self.accountKey)
 		}
 		revision += 1
 	}
@@ -211,6 +218,8 @@ public final class PreferenceStore {
 	func clearAccount() {
 		account = .object([:])
 		roomAccount = [:]
+		defaults.removeObject(forKey: Self.accountKey)
+		defaults.removeObject(forKey: Self.roomAccountKey)
 		revision += 1
 	}
 

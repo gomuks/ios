@@ -3,8 +3,10 @@ import SwiftUI
 
 @main
 struct GomuksApp: App {
-	@State private var account = Account()
+	@UIApplicationDelegateAdaptor private var delegate: AppDelegate
 	@Environment(\.scenePhase) private var scenePhase
+
+	private var account: Account { delegate.account }
 
 	var body: some Scene {
 		WindowGroup {

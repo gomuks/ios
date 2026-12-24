@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MainView: View {
 	@Bindable var session: Session
+	@Environment(Account.self) private var account
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	@State private var compactColumn = NavigationSplitViewColumn.content
 
@@ -13,6 +14,16 @@ struct MainView: View {
 			LoginIncompleteView(isLoggedIn: state.isLoggedIn)
 		} else {
 			splitView
+				.onChange(of: client.isInitialized, initial: true) { _, isInitialized in
+					if isInitialized {
+						Task { await account.connected() }
+					}
+				}
+				.onChange(of: UnreadNotifications(client), initial: true) { _, unread in
+					if let unread {
+						Task { await account.push.update(unread) }
+					}
+				}
 		}
 	}
 
@@ -54,6 +65,8 @@ struct MainView: View {
 			} else if let invite = client.store.invites[roomID] {
 				RoomPreviewView(roomIDOrAlias: roomID, via: [], invite: invite)
 					.id(roomID)
+			} else if !client.isInitialized {
+				ProgressView()
 			} else {
 				ContentUnavailableView("Room not found", systemImage: "questionmark.bubble")
 			}

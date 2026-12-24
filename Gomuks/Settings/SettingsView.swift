@@ -39,6 +39,12 @@ struct SettingsView: View {
 					}
 				}
 			}
+			Section("Notifications") {
+				LabeledContent("Status", value: notificationStatus)
+				if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+					Link("Open system settings", destination: url)
+				}
+			}
 			Section("Connection") {
 				LabeledContent("Backend", value: client.connection.server.absoluteString)
 				LabeledContent("Homeserver", value: client.state?.homeserverURL ?? "")
@@ -65,6 +71,16 @@ struct SettingsView: View {
 			}
 		}
 		.navigationTitle("Settings")
+	}
+
+	private var notificationStatus: String {
+		switch account.push.status {
+		case .disabled: "Disabled"
+		case .connecting: "Connecting"
+		case .denied: "Not allowed"
+		case .enabled: "Enabled"
+		case .failed(let error): error
+		}
 	}
 
 	private var status: String {

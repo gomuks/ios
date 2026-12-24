@@ -635,6 +635,51 @@ public final class Client {
 		}
 	}
 
+	// MARK: Push notifications
+
+	private static let pushGateway = "push.gomuks.app"
+
+	/// Registers this device for push notifications. Must be repeated before the registration expires after 30 days.
+	public func registerPush(_ identity: PushIdentity, token: Data, appID: String, isSandbox: Bool) async throws {
+		try await request("register_push", [
+			"device_id": .string(identity.deviceID.uuidString),
+			"type": "apns",
+			"data": [
+				"token": .string(token.map { String(format: "%02x", $0) }.joined()),
+				"gateway": .string(Self.pushGateway),
+				"app_id": .string(appID),
+				"sandbox": .bool(isSandbox),
+			],
+			"encryption": ["key": .string(identity.key.base64EncodedString())],
+			"expiration": .int(Int64(Date.now.addingTimeInterval(30 * 24 * 60 * 60).timeIntervalSince1970)),
+		])
+	}
+
+	public func unregisterPush(_ identity: PushIdentity) async throws {
+		try await request("register_push", [
+			"device_id": .string(identity.deviceID.uuidString),
+			"type": "apns",
+			"data": .object([:]),
+			"encryption": .object([:]),
+			"expiration": .int(Int64(Date.now.timeIntervalSince1970)),
+		])
+	}
+
+	// Notification actions can be used without opening the app, so these must work before anything has been synced.
+
+	public func reply(to notification: MessageNotification, text: String) async throws {
+		try await request("send_message", ["room_id": .string(notification.roomID), "text": .string(text)])
+	}
+
+	public func markRead(_ notification: MessageNotification) async throws {
+		preferences.loadRoom(notification.roomID)
+		let isPublic = preferences.bool(.sendReadReceipts, roomID: notification.roomID)
+		try await request("mark_read", [
+			"room_id": .string(notification.roomID), "event_id": .string(notification.eventID),
+			"receipt_type": isPublic ? "m.read" : "m.read.private",
+		])
+	}
+
 	// MARK: Rooms
 
 	public func setAccountData(_ type: String, _ content: JSONValue, roomID: String? = nil) async throws {
