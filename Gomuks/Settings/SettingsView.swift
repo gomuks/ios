@@ -52,12 +52,16 @@ struct SettingsView: View {
 				}
 			}
 			Section {
-				Button("Log out", role: .destructive) { isConfirmingLogout = true }
-					.confirmationDialog("Log out?", isPresented: $isConfirmingLogout, titleVisibility: .visible) {
-						Button("Log out", role: .destructive) { Task { await account.logOut() } }
+				Button("Log out of gomuks backend", role: .destructive) { isConfirmingLogout = true }
+					.confirmationDialog(
+						"Log out of gomuks backend?", isPresented: $isConfirmingLogout, titleVisibility: .visible
+					) {
+						Button("Log out of backend", role: .destructive) { Task { await account.logOut() } }
 					} message: {
-						Text("This only removes the backend login from this device. Your Matrix session stays on the backend.")
+						Text("This app will forget the backend's address and password. The backend will stay logged into Matrix.")
 					}
+			} footer: {
+				Text("Only disconnects this app. The backend stays logged into Matrix.")
 			}
 		}
 		.navigationTitle("Settings")
@@ -90,18 +94,13 @@ struct PreferenceList: View {
 	var body: some View {
 		List {
 			Section {
-			} footer: {
-				Text(explanation)
-			}
-			ForEach(Preference.allCases.filter { $0.levels.contains(level) }) { preference in
-				Section {
+				ForEach(Preference.allCases.filter { $0.levels.contains(level) }) { preference in
 					PreferenceRow(preference: preference, level: level, roomID: level.isRoom ? room?.roomID : nil)
-				} footer: {
-					Text(preference.explanation)
 				}
+			} header: {
+				Text(explanation).textCase(nil).font(.footnote).padding(.bottom, 8)
 			}
 		}
-		.listSectionSpacing(.compact)
 		.navigationTitle(level.isLocal ? "Device preferences" : "Account preferences")
 		.navigationSubtitle(room?.meta.displayName ?? "")
 	}
@@ -112,7 +111,6 @@ private struct PreferenceRow: View {
 	let level: PreferenceLevel
 	let roomID: String?
 	@Environment(Session.self) private var session
-	@State private var numberInput = ""
 
 	private var value: JSONValue? { session.preferences.value(preference, at: level, roomID: roomID) }
 	private var effective: JSONValue { value ?? session.preferences.resolved(preference, roomID: roomID) }
@@ -122,40 +120,28 @@ private struct PreferenceRow: View {
 		case .toggle:
 			Toggle(isOn: Binding { effective.bool ?? false } set: { set(.bool($0)) }) { title }
 		case .choice(let options):
-			Picker(selection: Binding { effective.string ?? "" } set: { set(.string($0)) }) {
-				ForEach(options, id: \.self) { Text($0) }
-			} label: {
+			HStack {
 				title
+				Spacer()
+				Picker(preference.title, selection: Binding { effective.string ?? "" } set: { set(.string($0)) }) {
+					ForEach(options, id: \.self) { Text($0) }
+				}
+				.labelsHidden()
 			}
-		case .number(let range):
-			LabeledContent {
-				TextField("", text: $numberInput)
-					.keyboardType(.numberPad)
-					.multilineTextAlignment(.trailing)
-					.onSubmit { saveNumber(range) }
-					.onDisappear { saveNumber(range) }
-			} label: {
-				title
-			}
-			.onAppear { numberInput = effective.int.map(String.init) ?? "" }
 		}
 		if value != nil {
-			Button("Use inherited value", systemImage: "arrow.uturn.backward") {
-				set(nil)
-				numberInput = session.preferences.resolved(preference, roomID: roomID).int.map(String.init) ?? ""
-			}
-			.font(.subheadline)
+			Button("Use inherited value", systemImage: "arrow.uturn.backward") { set(nil) }
+				.font(.subheadline)
 		}
 	}
 
 	private var title: some View {
-		Text(preference.title).fontWeight(value == nil ? .regular : .semibold)
-	}
-
-	private func saveNumber(_ range: ClosedRange<Int>) {
-		if let number = Int(numberInput), range.contains(number), number != effective.int {
-			set(.int(Int64(number)))
+		VStack(alignment: .leading, spacing: 3) {
+			Text(preference.title).fontWeight(value == nil ? .regular : .semibold)
+			Text(preference.explanation).font(.footnote).foregroundStyle(.secondary)
 		}
+		.fixedSize(horizontal: false, vertical: true)
+		.padding(.vertical, 2)
 	}
 
 	private func set(_ value: JSONValue?) {

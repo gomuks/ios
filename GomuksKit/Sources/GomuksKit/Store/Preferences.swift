@@ -12,7 +12,6 @@ public enum PreferenceLevel: String, CaseIterable, Sendable, Identifiable {
 public enum PreferenceKind: Sendable, Hashable {
 	case toggle
 	case choice([String])
-	case number(ClosedRange<Int>)
 }
 
 /// Preferences shared with gomuks web, using the same keys and defaults.
@@ -38,7 +37,6 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 	case showDateSeparators = "show_date_separators"
 	case showRoomEmojiPacks = "show_room_emoji_packs"
 	case hideFingerprint = "hide_fingerprint"
-	case maxImageWidth = "max_image_width"
 	case roomListPreview = "room_list_preview"
 	case roomListStyle = "room_list_style"
 	case pinFavorites = "pin_favorites"
@@ -64,7 +62,6 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		switch self {
 		case .codeBlockTheme: .choice(Self.codeBlockThemes)
 		case .roomListStyle: .choice(["compact", "default", "spacious"])
-		case .maxImageWidth: .number(80...1920)
 		default: .toggle
 		}
 	}
@@ -72,11 +69,10 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 	public var defaultValue: JSONValue {
 		switch self {
 		case .showMediaPreviews, .autoplayGIFs, .showInviteAvatars, .codeBlockLineWrap, .smallReplies, .hideFingerprint,
-			.pinFavorites, .pinLowPriority, .muteLowPriority, .alphabeticalOrder, .lowBandwidth:
+			.pinFavorites, .pinLowPriority, .muteLowPriority, .alphabeticalOrder:
 			false
 		case .codeBlockTheme: "auto"
 		case .roomListStyle: "default"
-		case .maxImageWidth: 320
 		default: true
 		}
 	}
@@ -85,7 +81,6 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		switch kind {
 		case .toggle: value.bool != nil
 		case .choice(let options): value.string.map(options.contains) ?? false
-		case .number: value.int != nil
 		}
 	}
 
@@ -111,7 +106,6 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .showDateSeparators: "Show date separators"
 		case .showRoomEmojiPacks: "Show room emoji packs"
 		case .hideFingerprint: "Hide fingerprint"
-		case .maxImageWidth: "Max image width"
 		case .roomListPreview: "Previews in room list"
 		case .roomListStyle: "Room list style"
 		case .pinFavorites: "Pin favorites to top"
@@ -144,14 +138,16 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .showDateSeparators: "Whether messages on different days should have a date separator between them."
 		case .showRoomEmojiPacks: "If disabled, only your personal emoji packs are shown in all rooms."
 		case .hideFingerprint: "Avoid sending data that's easily fingerprintable."
-		case .maxImageWidth: "Maximum width of images in the timeline."
 		case .roomListPreview: "Should the room list have previews of message contents?"
 		case .roomListStyle: "Change how much space room list entries take."
 		case .pinFavorites: "Always keep favorited rooms at the top of the room list."
 		case .pinLowPriority: "Always keep low priority rooms at the bottom of the room list."
 		case .muteLowPriority: "Hide the unread message counter in low priority rooms. Notifications are still counted."
 		case .alphabeticalOrder: "Sort rooms by name instead of recent activity."
-		case .lowBandwidth: "Cache the room list on this device and only fetch changes when connecting."
+		case .lowBandwidth: """
+			Cache the room list on this device and only fetch changes when connecting. \
+			If disabled, all rooms are fetched again every time the app is opened.
+			"""
 		}
 	}
 
@@ -242,10 +238,6 @@ public final class PreferenceStore {
 
 	public func bool(_ preference: Preference, roomID: String? = nil) -> Bool {
 		resolved(preference, roomID: roomID).bool ?? false
-	}
-
-	public func int(_ preference: Preference, roomID: String? = nil) -> Int {
-		resolved(preference, roomID: roomID).int ?? 0
 	}
 
 	public func string(_ preference: Preference, roomID: String? = nil) -> String {

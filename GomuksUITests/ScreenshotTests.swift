@@ -242,14 +242,14 @@ final class ScreenshotTests: XCTestCase {
 	func testLogoutAndLogin() throws {
 		XCTAssertTrue(app.buttons["settings"].firstMatch.waitForExistence(timeout: 30))
 		app.buttons["settings"].firstMatch.tap()
-		let logOut = app.buttons["Log out"].firstMatch
+		let logOut = app.buttons["Log out of gomuks backend"].firstMatch
 		for _ in 0..<4 where !logOut.isHittable {
 			app.swipeUp()
 		}
 		logOut.tap()
 		sleep(1)
 		screenshot("logout")
-		app.buttons.matching(identifier: "Log out").allElementsBoundByIndex.last?.tap()
+		app.buttons["Log out of backend"].firstMatch.tap()
 		let password = app.secureTextFields.firstMatch
 		XCTAssertTrue(password.waitForExistence(timeout: 10))
 		screenshot("login")
@@ -283,17 +283,6 @@ final class ScreenshotTests: XCTestCase {
 
 	func testLowBandwidthMode() throws {
 		XCTAssertTrue(app.buttons["settings"].firstMatch.waitForExistence(timeout: 30))
-		app.buttons["settings"].firstMatch.tap()
-		app.staticTexts["Device preferences"].tap()
-		let toggle = app.switches["Low bandwidth mode"].firstMatch
-		for _ in 0..<12 where !toggle.isHittable {
-			app.swipeUp()
-		}
-		toggle.switches.firstMatch.tap()
-		sleep(1)
-		screenshot("low-bandwidth-enabled")
-		app.terminate()
-		app.launch()
 		sleep(8)
 		app.terminate()
 		app.launch()

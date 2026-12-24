@@ -47,12 +47,12 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   platform APIs.
 * `Client` owns the connection and wraps every backend command in a method. Views call those methods instead of
   `request` directly.
-* `StateStore` and `RoomStore` are in-memory and main actor isolated. Only the room list is cached on disk, and only
-  in low bandwidth mode.
+* `StateStore` and `RoomStore` are in-memory and main actor isolated. Only the room list is cached on disk, unless
+  low bandwidth mode is disabled.
 * `Session` holds everything for the logged in account, including navigation. Sheets are `Panel` values: add a case
   and handle it in `PanelView`. Run failable actions from views with `session.perform`, which shows an alert on errors.
 * `RoomContext` is the UI state of one open room or thread: draft, reply, edit, attachment and scroll requests.
-* Preferences use the same keys and defaults as web. Don't add one to `Preference` before something uses it.
+* Preferences use the same keys and defaults as web, except that low bandwidth mode is enabled by default. Don't add one to `Preference` before something uses it.
 * Message HTML comes from the backend's `sanitized_html`, and is parsed into `RichText` and rendered natively. Don't
   use web views.
 * Unsupported events must stay visible as hidden events rather than being dropped.

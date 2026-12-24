@@ -97,7 +97,7 @@ private struct LoginIncompleteView: View {
 		} actions: {
 			Link("Open gomuks web", destination: client.connection.server)
 				.buttonStyle(.glassProminent)
-			Button("Log out from backend") {
+			Button("Log out of gomuks backend") {
 				Task { await account.logOut() }
 			}
 		}
