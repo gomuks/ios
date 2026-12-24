@@ -68,6 +68,8 @@ struct TimelineView: UIViewRepresentable {
 			collectionView.transform = Self.flipped
 			collectionView.backgroundColor = .clear
 			collectionView.contentInsetAdjustmentBehavior = .never
+			// The insets already include the safe area, which would otherwise be added a second time.
+			collectionView.automaticallyAdjustsScrollIndicatorInsets = false
 			collectionView.scrollsToTop = false
 			// The system's blur is drawn over the entire view if the scroll view is flipped.
 			for effect in [
