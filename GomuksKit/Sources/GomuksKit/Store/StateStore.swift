@@ -205,6 +205,7 @@ public final class StateStore {
 				changed.append(room)
 			}
 		}
+		let leftPredecessors = sync.leftRooms.compactMap { rooms[$0]?.meta.predecessorRoomID }
 		for roomID in sync.leftRooms {
 			rooms[roomID]?.accountData.keys.forEach { cache(.roomAccountData, "\(roomID) \($0)", .delete) }
 			rooms[roomID] = nil
@@ -235,6 +236,7 @@ public final class StateStore {
 					updateEntry(predecessor)
 				}
 			}
+			leftPredecessors.compactMap { rooms[$0] }.forEach(updateEntry)
 			publishRoomList()
 		}
 		if let serverTimestamp = sync.serverTimestamp {

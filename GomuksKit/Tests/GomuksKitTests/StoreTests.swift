@@ -227,6 +227,8 @@ struct StoreTests {
 			"creation_content": ["predecessor": ["room_id": "!old"]],
 		])]]])
 		#expect(store.roomList.map(\.roomID) == ["!new"])
+		sync(["left_rooms": ["!new"]])
+		#expect(store.roomList.map(\.roomID) == ["!old"])
 	}
 
 	@Test func includesAvailableCustomEmojiInQuickReactions() throws {
