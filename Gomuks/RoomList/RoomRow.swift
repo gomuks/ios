@@ -124,7 +124,7 @@ struct RoomActions: ViewModifier {
 					readButton(room).tint(.accentColor)
 				}
 			}
-			.swipeActions(edge: .trailing) {
+			.swipeActions(edge: .trailing, allowsFullSwipe: false) {
 				if let room {
 					muteButton.tint(.indigo)
 					favoriteButton(room).tint(.yellow)
