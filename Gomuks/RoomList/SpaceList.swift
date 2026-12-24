@@ -71,8 +71,8 @@ private struct SpaceRow: View {
 			Image(systemName: "chevron.right")
 				.font(.footnote.weight(.semibold))
 				.rotationEffect(.degrees(isExpanded ? 90 : 0))
-				.frame(width: 44, height: 44)
-				.contentShape(.rect)
+				.frame(width: 44, height: 28)
+				.contentShape(.rect.inset(by: -8))
 		}
 		.buttonStyle(.borderless)
 		.accessibilityLabel(isExpanded ? "Hide subspaces" : "Show subspaces")
@@ -80,7 +80,7 @@ private struct SpaceRow: View {
 
 	private var label: some View {
 		Label {
-			Text(RoomFilter.space(spaceID).title(in: session.store))
+			Text(RoomFilter.space(spaceID).title(in: session.store)).lineLimit(1)
 		} icon: {
 			if let meta = session.store.room(spaceID)?.meta {
 				AvatarView(room: meta, size: 28)

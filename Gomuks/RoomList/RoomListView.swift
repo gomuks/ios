@@ -6,6 +6,7 @@ struct RoomListView: View {
 	let filter: RoomFilter
 	@Environment(Session.self) private var session
 	@State private var query = ""
+	@State private var spaceIcons: [String: UIImage] = [:]
 
 	private var client: Client { session.client }
 
@@ -33,6 +34,7 @@ struct RoomListView: View {
 			Divider()
 			ForEach(session.store.topLevelSpaces, id: \.self) { filterButton(.space($0)) }
 		}
+		.modifier(SpaceIcons(icons: $spaceIcons))
 		.searchable(text: $query, prompt: "Search rooms")
 		.autocorrectionDisabled()
 		.textInputAutocapitalization(.never)
@@ -45,7 +47,19 @@ struct RoomListView: View {
 	}
 
 	private func filterButton(_ filter: RoomFilter) -> some View {
-		Button(filter.title(in: session.store), systemImage: filter.icon) { session.filter = filter }
+		Button {
+			session.filter = filter
+		} label: {
+			Label {
+				Text(filter.title(in: session.store))
+			} icon: {
+				if case .space(let id) = filter, let icon = spaceIcons[id] {
+					Image(uiImage: icon)
+				} else {
+					Image(systemName: filter.icon)
+				}
+			}
+		}
 	}
 
 	private var statusText: String? {

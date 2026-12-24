@@ -1,7 +1,7 @@
 import GomuksKit
 import SwiftUI
 
-struct AvatarView: View {
+struct AvatarView: View, Hashable {
 	/// The ID that determines the color of the fallback avatar.
 	let id: String
 	let name: String?
@@ -9,11 +9,12 @@ struct AvatarView: View {
 	var isEncrypted = false
 	var size = 40.0
 
+	var request: ImageRequest? {
+		ContentURI(url).map { ImageRequest(uri: $0, isEncrypted: isEncrypted, isAvatar: true, maxPixelSize: 256) }
+	}
+
 	var body: some View {
-		RemoteImage(
-			request: ContentURI(url).map { ImageRequest(uri: $0, isEncrypted: isEncrypted, isAvatar: true, maxPixelSize: 256) },
-			contentMode: .fill, animates: false
-		) { _ in
+		RemoteImage(request: request, contentMode: .fill, animates: false) { _ in
 			fallback
 		}
 		.frame(width: size, height: size)
@@ -21,7 +22,7 @@ struct AvatarView: View {
 		.accessibilityHidden(true)
 	}
 
-	private var fallback: some View {
+	var fallback: some View {
 		Circle()
 			.fill(Color.sender(id).opacity(0.2))
 			.background(Color(.systemBackground), in: .circle)
