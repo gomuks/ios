@@ -98,6 +98,77 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("image-preview")
 	}
 
+	func testMedia() throws {
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		func scroll(to element: XCUIElement) {
+			for _ in 0..<12 where !element.isHittable {
+				timeline.swipeDown(velocity: .slow)
+			}
+			XCTAssertTrue(element.isHittable)
+		}
+		screenshot("latest")
+		let play = timeline.buttons["Play"].firstMatch
+		scroll(to: play)
+		play.tap()
+		sleep(2)
+		screenshot("voice-playing")
+		for name in ["giflike.mp4", "vid.webm", "vid.mp4"] {
+			let video = timeline.buttons[name].firstMatch
+			scroll(to: video)
+			video.tap()
+			sleep(2)
+			video.tap()
+			sleep(5)
+			screenshot(name)
+			if app.buttons["Close"].exists {
+				app.buttons["Close"].firstMatch.tap()
+				sleep(1)
+			}
+		}
+	}
+
+	func testNavigation() throws {
+		XCTAssertTrue(app.buttons["settings"].firstMatch.waitForExistence(timeout: 30))
+		app.navigationBars.buttons.firstMatch.tap()
+		sleep(1)
+		screenshot("spaces")
+		app.buttons["settings"].firstMatch.tap()
+		XCTAssertTrue(app.staticTexts["Device preferences"].waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("settings")
+		app.staticTexts["Device preferences"].tap()
+		sleep(1)
+		screenshot("preferences")
+	}
+
+	func testReactionsAndThread() throws {
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		let root = timeline.staticTexts["This is a message that gets a reply, a thread and reactions"].firstMatch
+		for _ in 0..<8 where !root.isHittable {
+			timeline.swipeDown(velocity: .slow)
+		}
+		screenshot("reactions")
+		root.press(forDuration: 1)
+		app.buttons["Open Thread"].tap()
+		XCTAssertTrue(app.staticTexts["Thread message 2"].waitForExistence(timeout: 10))
+		sleep(1)
+		screenshot("thread")
+		app.buttons["Close"].firstMatch.tap()
+		sleep(1)
+		root.press(forDuration: 1)
+		app.buttons["More reactions"].tap()
+		sleep(1)
+		screenshot("emoji-picker")
+		app.buttons["Close"].firstMatch.tap()
+		sleep(1)
+		let sent = timeline.staticTexts["This is the reply"].firstMatch
+		sent.swipeLeft()
+		sleep(1)
+		screenshot("swipe-reply")
+	}
+
 	func testInfo() throws {
 		try openRoom()
 		app.buttons["room-header"].firstMatch.tap()
