@@ -79,6 +79,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   layout passes and new content in existing cells not being drawn. Don't remove them without testing both.
 * Some modifiers are too slow for list and timeline rows: dialogs and alerts have to be attached to the list instead, and
   `Text.LayoutKey` must only be read for messages that need it. Cells must always be reused for the same type of content.
+* Use `Animation.keyboard` for anything that changes the height of the composer. It often changes along with the
+  keyboard, and the timeline flashes in the wrong position if the animations of the two don't match.
 * `RoomListView` keeps showing old rooms while scrolling or covered by another screen, as updating it causes stutters.
 * Build backend URLs with `BackendConnection.url(_:query:)`. Go drops query parameters with an unencoded `;`, which
   `URLComponents` doesn't escape.

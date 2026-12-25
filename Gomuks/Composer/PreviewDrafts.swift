@@ -57,7 +57,7 @@ struct PreviewDraftBar: View {
 				HStack(alignment: .top, spacing: 0) {
 					URLPreviewView(preview: preview, showsImage: true, maxImageHeight: 100)
 						.frame(maxWidth: .infinity, alignment: .leading)
-					CancelButton { withAnimation(.snappy) { drafts.remove(preview) } }
+					CancelButton { withAnimation(.keyboard) { drafts.remove(preview) } }
 				}
 				.transition(.composerBar)
 			}

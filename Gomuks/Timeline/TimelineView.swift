@@ -31,7 +31,7 @@ struct TimelineView: UIViewRepresentable {
 		coordinator.onReachStart = onReachStart
 		coordinator.onReachEnd = onReachEnd
 		coordinator.showsReceipts = showsReceipts
-		coordinator.update(insets: insets, animation: context.transaction.animation)
+		coordinator.update(insets: insets, animated: context.transaction.animation != nil)
 		let hasSwitched = coordinator.update(items: items, isLoading: isLoading, isLive: isLive)
 		coordinator.handleScrollRequest(
 			self.context.scrollRequest, target: self.context.highlightedEvent, animated: !hasSwitched
@@ -143,7 +143,7 @@ struct TimelineView: UIViewRepresentable {
 
 		// MARK: Updates
 
-		func update(insets: EdgeInsets, animation: Animation?) {
+		func update(insets: EdgeInsets, animated: Bool) {
 			guard insets != self.insets else {
 				return
 			}
@@ -161,8 +161,11 @@ struct TimelineView: UIViewRepresentable {
 					collectionView.contentOffset.y = offset.y - delta
 				}
 			}
-			if let animation {
-				UIView.animate(animation, changes: apply)
+			if animated {
+				// SwiftUI animations can't be used here, as they override the keyboard's animation if both are running.
+				UIView.animate(
+					springDuration: Animation.keyboardDuration, bounce: 0, options: .allowUserInteraction, animations: apply
+				)
 			} else {
 				apply()
 			}

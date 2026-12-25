@@ -36,3 +36,9 @@ extension Color {
 		senderColors[MatrixID.colorIndex(userID) % senderColors.count]
 	}
 }
+
+extension Animation {
+	static let keyboardDuration = 0.267
+	/// Matches the system keyboard, so that the composer can grow and shrink while the keyboard is moving.
+	static let keyboard = spring(duration: keyboardDuration, bounce: 0)
+}

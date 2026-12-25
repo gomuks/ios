@@ -106,7 +106,7 @@ final class RoomContext {
 		guard editing == nil else {
 			return
 		}
-		withAnimation(.snappy) { replyTo = event }
+		withAnimation(.keyboard) { replyTo = event }
 		wantsFocus = true
 	}
 
@@ -114,7 +114,7 @@ final class RoomContext {
 		if editing == nil {
 			draftBeforeEditing = draft
 		}
-		withAnimation(.snappy) {
+		withAnimation(.keyboard) {
 			editing = event
 			replyTo = nil
 			draft = event.localContent?.editSource ?? event.content["body"]?.string ?? ""
@@ -133,7 +133,7 @@ final class RoomContext {
 	/// Puts a message that failed to send back into the composer.
 	func undoSend(_ event: Event) {
 		client.discardFailed(event, in: room)
-		withAnimation(.snappy) {
+		withAnimation(.keyboard) {
 			draft = event.localContent?.editSource ?? event.content["body"]?.string ?? ""
 			replyTo = event.isFallbackReply ? nil : event.replyTo.flatMap(room.event)
 		}

@@ -214,7 +214,7 @@ struct ComposerView: View {
 		context.attachment?.discard()
 		let attachment = Attachment(file: file, isVoice: isVoice)
 		attachment.upload(with: client.connection, encrypt: room.meta.isEncrypted)
-		withAnimation { context.attachment = attachment }
+		withAnimation(.keyboard) { context.attachment = attachment }
 	}
 
 	private func paste(_ item: NSItemProvider) {
@@ -287,7 +287,7 @@ struct ComposerView: View {
 		let previews = offersPreviews || editing != nil ? context.previews.previews : []
 		let isShowingNewest = context.isShowingNewest
 
-		withAnimation(.snappy) {
+		withAnimation(.keyboard) {
 			if editing == nil {
 				context.draft = ""
 			} else {
@@ -326,7 +326,7 @@ struct ComposerView: View {
 	private func submit(_ action: @escaping @MainActor (_ replyTo: Event?) async throws -> Void) {
 		let replyTo = context.replyTo
 		let isShowingNewest = context.isShowingNewest
-		withAnimation(.snappy) { context.replyTo = nil }
+		withAnimation(.keyboard) { context.replyTo = nil }
 		session.perform {
 			do {
 				try await action(replyTo)
@@ -347,7 +347,7 @@ struct ComposerView: View {
 			content = uploaded
 		}
 		let text = context.draft
-		withAnimation(.snappy) {
+		withAnimation(.keyboard) {
 			context.draft = ""
 			context.attachment?.discard()
 			context.attachment = nil
@@ -412,7 +412,7 @@ private struct ComposerContextBar: View {
 			if let attachment = context.attachment {
 				AttachmentBar(attachment: attachment) {
 					attachment.discard()
-					withAnimation { context.attachment = nil }
+					withAnimation(.keyboard) { context.attachment = nil }
 				} retry: {
 					attachment.upload(with: session.client.connection, encrypt: context.room.meta.isEncrypted)
 				}
@@ -430,7 +430,7 @@ private struct ComposerContextBar: View {
 			}
 			.lineLimit(1)
 			.frame(maxWidth: .infinity, alignment: .leading)
-			CancelButton { withAnimation(.snappy, cancel) }
+			CancelButton { withAnimation(.keyboard, cancel) }
 		}
 		.padding(.leading, 16)
 		.padding(.trailing, 6)

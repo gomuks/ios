@@ -7,7 +7,7 @@ struct VoiceRecordingBar: View {
 	var body: some View {
 		HStack(spacing: 10) {
 			Button("Delete recording", systemImage: "trash", role: .destructive) {
-				withAnimation(.snappy) { recorder.cancel() }
+				withAnimation(.keyboard) { recorder.cancel() }
 			}
 			.foregroundStyle(.red)
 			Text(Duration.seconds(recorder.duration), format: .time(pattern: .minuteSecond))
@@ -23,7 +23,7 @@ struct VoiceRecordingBar: View {
 			.clipped()
 			.accessibilityHidden(true)
 			Button("Finish recording", systemImage: "stop.circle.fill") {
-				withAnimation(.snappy, finish)
+				withAnimation(.keyboard, finish)
 			}
 			.font(.title)
 			.foregroundStyle(.tint)
