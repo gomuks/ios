@@ -41,7 +41,21 @@ struct ThreadView: View {
 		}
 		.safeAreaInset(edge: .bottom, spacing: 0) { ComposerView(context: context) }
 		.navigationTitle("Thread")
-		.navigationSubtitle(room.typingDescription(excluding: session.client.userID) ?? room.meta.displayName)
+		.toolbar {
+			ToolbarItem(placement: .principal) {
+				VStack(spacing: 0) {
+					Text("Thread").font(.headline)
+					Text(room.typingDescription(excluding: session.client.userID) ?? room.meta.displayName)
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+				.lineLimit(1)
+				.padding(.leading, 16)
+				.modifier(HeaderPill())
+				.accessibilityElement(children: .combine)
+				.accessibilityAddTraits(.isHeader)
+			}
+		}
 		.task(id: room.typing) { room.typing.forEach { session.client.requestMember($0, in: room) } }
 		.modifier(MessageActions(context: context))
 		.task {

@@ -125,7 +125,7 @@ struct RoomView: View {
 				Button {
 					session.panel = .room(room.roomID)
 				} label: {
-					RoomHeader(room: room).contentShape(.rect)
+					RoomHeader(room: room).padding(.leading, 6).modifier(HeaderPill())
 				}
 				.buttonStyle(.plain)
 				.accessibilityHint("Opens room info")
@@ -208,7 +208,17 @@ private struct WidthLimit: Layout {
 	}
 }
 
-/// Keeps the navigation bar legible when messages are scrolled behind it.
+struct HeaderPill: ViewModifier {
+	func body(content: Content) -> some View {
+		content
+			.padding(.trailing, 16)
+			.frame(height: 44)
+			.contentShape(.capsule)
+			.glassEffect(.regular.interactive(), in: .capsule)
+	}
+}
+
+/// Softens messages that are scrolled behind the status bar and the glass of the navigation bar.
 struct HeaderFade: View {
 	let height: Double
 
@@ -218,7 +228,7 @@ struct HeaderFade: View {
 			.mask {
 				LinearGradient(
 					stops: [
-						.init(color: .black, location: 0), .init(color: .black.opacity(0.97), location: 0.8),
+						.init(color: .black.opacity(0.85), location: 0), .init(color: .black.opacity(0.6), location: 0.5),
 						.init(color: .clear, location: 1),
 					],
 					startPoint: .top, endPoint: .bottom
