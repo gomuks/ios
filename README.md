@@ -28,8 +28,8 @@ is encrypted, so the gateway and Apple only see that there's a new message. Buil
 [push gateway](https://github.com/gomuks/push), and `pushGateway` in `Client.swift` has to be changed to its address.
 
 ### TestFlight
-GitLab CI uploads tags to TestFlight automatically, and commits on the main branch when the `testflight` job is started
-manually. It needs a macOS runner with Xcode and the following variables:
+GitLab CI uploads tags and every push to the main branch to TestFlight automatically. It needs a macOS runner with Xcode
+and the following variables:
 
 * `APPLE_API_KEY_PATH`: App Store Connect API key with the Admin role, as a file variable.
 * `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`: identifiers of the key.

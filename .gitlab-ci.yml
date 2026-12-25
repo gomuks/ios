@@ -26,8 +26,6 @@ testflight:
   rules:
   - if: $CI_COMMIT_TAG
   - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    when: manual
-    allow_failure: true
   script:
   - |
     for name in APPLE_API_KEY_PATH APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_TEAM_ID; do
