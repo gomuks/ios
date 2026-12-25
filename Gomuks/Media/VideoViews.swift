@@ -18,16 +18,18 @@ struct LoopingVideo: UIViewRepresentable {
 	}
 
 	final class LoopingPlayerView: UIView {
-		private let player = AVQueuePlayer()
-		private var looper: AVPlayerLooper?
+		private let player: AVPlayer
 		private var statusObservation: NSKeyValueObservation?
 
 		override static var layerClass: AnyClass { AVPlayerLayer.self }
 
 		init(url: URL, onFailure: @escaping @MainActor @Sendable () -> Void) {
+			player = AVPlayer(url: url)
 			super.init(frame: .zero)
-			let looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
-			self.looper = looper
+			player.actionAtItemEnd = .none
+			NotificationCenter.default.addObserver(
+				self, selector: #selector(rewind), name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem
+			)
 			player.isMuted = true
 			player.preventsDisplaySleepDuringVideoPlayback = false
 			(layer as? AVPlayerLayer)?.player = player
@@ -54,8 +56,12 @@ struct LoopingVideo: UIViewRepresentable {
 
 		func stop() {
 			player.pause()
-			looper?.disableLooping()
 			statusObservation = nil
+		}
+
+		@objc
+		private func rewind() {
+			player.seek(to: .zero)
 		}
 	}
 }
@@ -106,10 +112,18 @@ struct FullScreenVideo: View {
 			}
 			let item = AVPlayerItem(asset: asset)
 			let player = AVPlayer(playerItem: item)
+			if media.isLooping {
+				player.actionAtItemEnd = .none
+			}
 			self.player = player
 			player.play()
 			for await status in item.publisher(for: \.status).values where status == .failed {
 				hasFailed = true
+			}
+		}
+		.onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification)) { notification in
+			if media.isLooping, let player, notification.object as? AVPlayerItem == player.currentItem {
+				player.seek(to: .zero)
 			}
 		}
 		.onDisappear { player?.pause() }

@@ -30,6 +30,7 @@ public struct MediaContent: Sendable, Hashable {
 	public let waveform: [Double]
 	/// GIFs converted to videos by bridges and other clients.
 	public let isGIF: Bool
+	public let isLooping: Bool
 	/// Whether the sender wants the media to be hidden until tapped.
 	public let isSpoiler: Bool
 	public let spoilerReason: String?
@@ -67,6 +68,7 @@ public struct MediaContent: Sendable, Hashable {
 		waveform = samples.map { max(0, $0) / peak }
 		isGIF = kind == .video && (info?["fi.mau.gif"]?.bool ?? false
 			|| (info?["fi.mau.hide_controls"]?.bool ?? false && info?["fi.mau.loop"]?.bool ?? false))
+		isLooping = isGIF || info?["fi.mau.loop"]?.bool ?? false
 		if content["page.codeberg.everypizza.msc4193.spoiler"]?.bool ?? false {
 			isSpoiler = true
 			spoilerReason = content["page.codeberg.everypizza.msc4193.spoiler.reason"]?.nonEmptyString
