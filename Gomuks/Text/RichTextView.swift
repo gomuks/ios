@@ -88,13 +88,7 @@ private struct BlockView: View {
 		case .rule:
 			Divider()
 		case .details(let summary, let content):
-			DisclosureGroup {
-				BlockList(blocks: content)
-					.frame(maxWidth: .infinity, alignment: .leading)
-			} label: {
-				InlineText(content: summary)
-			}
-			.fixedSize(horizontal: false, vertical: true)
+			DetailsView(summary: summary, content: content)
 		case .math(let source):
 			MathBlock(source: source)
 		case .image(let image):
@@ -109,6 +103,49 @@ private struct BlockView: View {
 		case 3: .title3.bold()
 		default: .headline
 		}
+	}
+}
+
+private struct DetailsView: View {
+	let summary: [Inline]
+	let content: [RichBlock]
+	@State private var isExpanded = false
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			// Links in the summary wouldn't work inside a button.
+			HStack(alignment: .firstTextBaseline, spacing: 8) {
+				Image(systemName: "chevron.right")
+					.font(.footnote.weight(.semibold))
+					.foregroundStyle(.secondary)
+					.rotationEffect(.degrees(isExpanded ? 90 : 0))
+					.accessibilityHidden(true)
+				InlineText(content: summary)
+					.frame(maxWidth: .infinity, alignment: .leading)
+			}
+			.padding(.horizontal, 12)
+			.padding(.vertical, 10)
+			.frame(minHeight: 44)
+			.contentShape(.rect)
+			.onTapGesture(perform: toggle)
+			.accessibilityElement(children: .combine)
+			.accessibilityAddTraits(.isButton)
+			.accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+			.accessibilityAction(.default, toggle)
+			if isExpanded {
+				Divider()
+				BlockList(blocks: content)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.padding(12)
+			}
+		}
+		.fixedSize(horizontal: false, vertical: true)
+		.clipShape(.rect(cornerRadius: 8))
+		.overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
+	}
+
+	private func toggle() {
+		withAnimation { isExpanded.toggle() }
 	}
 }
 
