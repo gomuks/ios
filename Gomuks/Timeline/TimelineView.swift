@@ -69,11 +69,7 @@ struct TimelineView: UIViewRepresentable {
 		}
 
 		func makeView() -> UIView {
-			var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
-			configuration.showsSeparators = false
-			configuration.backgroundColor = .clear
-			let layout = UICollectionViewCompositionalLayout.list(using: configuration)
-			collectionView = FlippedCollectionView(frame: .zero, collectionViewLayout: layout)
+			collectionView = FlippedCollectionView(frame: .zero, collectionViewLayout: TimelineLayout())
 			collectionView.transform = Self.flipped
 			collectionView.backgroundColor = .clear
 			collectionView.contentInsetAdjustmentBehavior = .never
@@ -96,11 +92,23 @@ struct TimelineView: UIViewRepresentable {
 			swipeRecognizer.delegate = self
 			collectionView.addGestureRecognizer(swipeRecognizer)
 
-			let registration = UICollectionView.CellRegistration<StableCell, ItemID> { [weak self] cell, _, id in
+			// Cells can't be shared between the different types of content, as replacing the content view is very slow.
+			let eventCell = UICollectionView.CellRegistration<StableCell, EventRowID> { [weak self] cell, _, id in
 				self?.configure(cell, id)
 			}
+			let loadingCell = UICollectionView.CellRegistration<StableCell, ItemID> { cell, _, _ in
+				cell.contentConfiguration = UIHostingConfiguration {
+					ProgressView().frame(maxWidth: .infinity).padding().scaleEffect(y: -1)
+				}
+				cell.backgroundConfiguration = .clear()
+			}
 			dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) { view, indexPath, id in
-				view.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: id)
+				switch id {
+				case .event(let rowID):
+					view.dequeueConfiguredReusableCell(using: eventCell, for: indexPath, item: rowID)
+				case .loadingOlder, .loadingNewer:
+					view.dequeueConfiguredReusableCell(using: loadingCell, for: indexPath, item: id)
+				}
 			}
 			collectionView.frame = container.bounds
 			collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -108,34 +116,27 @@ struct TimelineView: UIViewRepresentable {
 			return container
 		}
 
-		private func configure(_ cell: StableCell, _ id: ItemID) {
-			switch id {
-			case .loadingOlder, .loadingNewer:
-				cell.contentConfiguration = UIHostingConfiguration {
-					ProgressView().frame(maxWidth: .infinity).padding().scaleEffect(y: -1)
-				}
-			case .event(let rowID):
-				guard let item = items[rowID] else {
-					return
-				}
-				cell.contentConfiguration = UIHostingConfiguration { [swipe = cell.swipe] in
-					EventRow(item: item, context: context, showsReceipts: showsReceipts)
-						.modifier(ReplySwipeEffect(swipe: swipe))
-						.accessibilityActions {
-							if EventMenu(item, context, session).canReply {
-								Button("Reply") { [context] in context.reply(to: item.event) }
-							}
-						}
-						.environment(session)
-						.environment(session.client)
-						.scaleEffect(y: -1)
-						// Reused cells would otherwise keep state from the previous message, such as revealed images.
-						.id(id)
-				}
-				.margins(.vertical, 0)
-				.margins(.horizontal, 12)
-				.minSize(width: 0, height: 0)
+		private func configure(_ cell: StableCell, _ id: EventRowID) {
+			guard let item = items[id] else {
+				return
 			}
+			cell.contentConfiguration = UIHostingConfiguration { [swipe = cell.swipe] in
+				EventRow(item: item, context: context, showsReceipts: showsReceipts)
+					.modifier(ReplySwipeEffect(swipe: swipe))
+					.accessibilityActions {
+						if EventMenu(item, context, session).canReply {
+							Button("Reply") { [context] in context.reply(to: item.event) }
+						}
+					}
+					.environment(session)
+					.environment(session.client)
+					.scaleEffect(y: -1)
+					// Reused cells would otherwise keep state from the previous message, such as revealed images.
+					.id(id)
+			}
+			.margins(.vertical, 0)
+			.margins(.horizontal, 12)
+			.minSize(width: 0, height: 0)
 			cell.backgroundConfiguration = .clear()
 		}
 
@@ -416,9 +417,50 @@ struct TimelineView: UIViewRepresentable {
 		}
 	}
 
+	/// Makes new messages slide in with the existing ones instead of fading in on top of them.
+	private final class TimelineLayout: UICollectionViewCompositionalLayout {
+		private var newMessages: Set<Int> = []
+
+		init() {
+			var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
+			configuration.showsSeparators = false
+			configuration.backgroundColor = .clear
+			super.init { _, environment in
+				NSCollectionLayoutSection.list(using: configuration, layoutEnvironment: environment)
+			}
+		}
+
+		@available(*, unavailable)
+		required init?(coder: NSCoder) {
+			fatalError("init(coder:) has not been implemented")
+		}
+
+		override func prepare(forCollectionViewUpdates updates: [UICollectionViewUpdateItem]) {
+			super.prepare(forCollectionViewUpdates: updates)
+			let inserted = Set(updates.lazy.filter { $0.updateAction == .insert }.compactMap(\.indexPathAfterUpdate?.item))
+			newMessages = Set((0..<inserted.count).prefix(while: inserted.contains))
+		}
+
+		override func finalizeCollectionViewUpdates() {
+			super.finalizeCollectionViewUpdates()
+			newMessages = []
+		}
+
+		override func initialLayoutAttributesForAppearingItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+			guard newMessages.contains(indexPath.item),
+				let attributes = layoutAttributesForItem(at: indexPath)?.copy() as? UICollectionViewLayoutAttributes,
+				let last = layoutAttributesForItem(at: IndexPath(item: newMessages.count - 1, section: indexPath.section))
+			else {
+				return super.initialLayoutAttributesForAppearingItem(at: indexPath)
+			}
+			attributes.transform = CGAffineTransform(translationX: 0, y: -last.frame.maxY)
+			return attributes
+		}
+	}
+
 	/// SwiftUI content can be measured slightly differently on each layout pass due to pixel rounding,
 	/// which would make the collection view get stuck in a layout loop.
-	private final class StableCell: UICollectionViewListCell {
+	private final class StableCell: UICollectionViewCell {
 		let swipe = ReplySwipe()
 
 		/// Rows would otherwise grow and shrink while scrolling past the edges of the screen.
