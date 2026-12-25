@@ -77,6 +77,9 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   timeline until pagination reaches the newest message. Don't merge the two: they may have a gap between them.
 * `StableCell` and `redrawVisibleCells` in `TimelineView` work around UIKit and SwiftUI bugs: a crash from endless
   layout passes and new content in existing cells not being drawn. Don't remove them without testing both.
+* Some modifiers are too slow for list and timeline rows: dialogs and alerts have to be attached to the list instead, and
+  `Text.LayoutKey` must only be read for messages that need it. Cells must always be reused for the same type of content.
+* `RoomListView` keeps showing old rooms while scrolling or covered by another screen, as updating it causes stutters.
 * Build backend URLs with `BackendConnection.url(_:query:)`. Go drops query parameters with an unencoded `;`, which
   `URLComponents` doesn't escape.
 * Media players can't use the auth cookie, so they need the URL from `playableMediaURL`.
