@@ -7,17 +7,50 @@ struct RoomListView: View {
 	@Environment(Session.self) private var session
 	@State private var query = ""
 	@State private var spaceIcons: [String: UIImage] = [:]
+	@State private var leavingRoom: RoomListEntry?
+	/// The rooms that keep being shown while scrolling or while another screen is covering the list.
+	@State private var frozen: FrozenRooms?
 
 	private var client: Client { session.client }
 
+	private struct FrozenRooms {
+		let filter: RoomFilter
+		let query: String
+		let rooms: [RoomListEntry]
+	}
+
+	/// Updating the list is slow enough to make scrolling and the screen covering the list stutter.
+	private var rooms: [RoomListEntry] {
+		if let frozen, frozen.filter == filter, frozen.query == query {
+			frozen.rooms
+		} else {
+			session.store.rooms(filter: filter, query: query)
+		}
+	}
+
 	var body: some View {
 		@Bindable var session = session
-		let rooms = session.store.rooms(filter: filter, query: query)
+		let rooms = rooms
 		List(rooms, selection: $session.selectedRoomID) { room in
 			RoomRow(room: room)
-				.modifier(RoomActions(entry: room))
+				.modifier(RoomActions(entry: room) { leavingRoom = room })
 		}
 		.listStyle(.plain)
+		.onAppear { frozen = nil }
+		.onDisappear { frozen = FrozenRooms(filter: filter, query: query, rooms: rooms) }
+		.onScrollPhaseChange { _, phase in
+			frozen = phase.isScrolling ? FrozenRooms(filter: filter, query: query, rooms: rooms) : nil
+		}
+		.alert(
+			"Leave \(leavingRoom?.name ?? "room")?",
+			isPresented: Binding { leavingRoom != nil } set: { if !$0 { leavingRoom = nil } },
+			presenting: leavingRoom
+		) { room in
+			Button("Leave", role: .destructive) {
+				session.perform { try await client.leaveRoom(room.roomID) }
+			}
+			Button("Cancel", role: .cancel) {}
+		}
 		.overlay {
 			if rooms.isEmpty {
 				emptyState

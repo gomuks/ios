@@ -116,8 +116,9 @@ private struct UnreadBadge: View {
 /// Swipe actions and the context menu for a room in the room list.
 struct RoomActions: ViewModifier {
 	let entry: RoomListEntry
+	/// Confirmation dialogs are too slow to attach to every row.
+	let onLeave: () -> Void
 	@Environment(Session.self) private var session
-	@State private var isConfirmingLeave = false
 
 	private var client: Client { session.client }
 
@@ -140,11 +141,6 @@ struct RoomActions: ViewModifier {
 					menu(room)
 				}
 			}
-			.confirmationDialog("Leave \(entry.name)?", isPresented: $isConfirmingLeave, titleVisibility: .visible) {
-				Button("Leave", role: .destructive) {
-					session.perform { try await client.leaveRoom(entry.roomID) }
-				}
-			}
 	}
 
 	private var room: RoomStore? { entry.isInvite ? nil : session.store.room(entry.roomID) }
@@ -157,9 +153,7 @@ struct RoomActions: ViewModifier {
 		lowPriorityButton(room)
 		Button("Room Info", systemImage: "info.circle") { session.panel = .room(room.roomID) }
 		Divider()
-		Button("Leave", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-			isConfirmingLeave = true
-		}
+		Button("Leave", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: onLeave)
 	}
 
 	@ViewBuilder
