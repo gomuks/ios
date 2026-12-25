@@ -1,4 +1,5 @@
 import GomuksKit
+import ImageIO
 import SwiftUI
 
 /// Loads an image through the media cache, showing a placeholder until it's available.
@@ -86,7 +87,7 @@ struct AnimatedImage: UIViewRepresentable {
 
 final class AnimatedImageView: UIImageView {
 	private var data: Data?
-	private var generation = 0
+	private var playback: Task<Void, Never>?
 
 	func show(_ loaded: LoadedImage) {
 		guard loaded.animationData == nil || data != loaded.animationData else {
@@ -103,19 +104,70 @@ final class AnimatedImageView: UIImageView {
 	}
 
 	private func restart() {
-		generation += 1
+		playback?.cancel()
 		guard window != nil, let data, !UIAccessibility.isReduceMotionEnabled else {
 			return
 		}
-		let current = generation
-		CGAnimateImageDataWithBlock(data as CFData, nil) { [weak self] _, frame, stop in
-			MainActor.assumeIsolated {
-				guard let self, self.generation == current else {
-					stop.pointee = true
+		playback = Task { [weak self] in
+			let decoder = AnimationDecoder(data)
+			let clock = ContinuousClock()
+			var nextFrame = clock.now
+			while let frame = await decoder.nextFrame() {
+				try? await clock.sleep(until: nextFrame)
+				guard !Task.isCancelled, let self else {
 					return
 				}
-				self.image = UIImage(cgImage: frame)
+				image = frame.image
+				nextFrame = max(nextFrame, clock.now) + frame.duration
 			}
 		}
+	}
+}
+
+/// Decodes animations in the background. ImageIO's own animation function would do it on the main thread.
+private actor AnimationDecoder {
+	private let source: CGImageSource?
+	private let frameCount: Int
+	private var remainingLoops: Int
+	private var index = 0
+
+	private static var formats: [(CFString, CFString, CFString)] { [
+		(kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFLoopCount),
+		(kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGLoopCount),
+		(kCGImagePropertyWebPDictionary, kCGImagePropertyWebPUnclampedDelayTime, kCGImagePropertyWebPLoopCount),
+		(kCGImagePropertyHEICSDictionary, kCGImagePropertyHEICSUnclampedDelayTime, kCGImagePropertyHEICSLoopCount),
+	] }
+
+	init(_ data: Data) {
+		source = CGImageSourceCreateWithData(data as CFData, nil)
+		frameCount = source.map(CGImageSourceGetCount) ?? 0
+		let properties = source.flatMap { CGImageSourceCopyProperties($0, nil) } as? [CFString: Any]
+		let loops = Self.formats.lazy.compactMap { format, _, loopCount in
+			(properties?[format] as? [CFString: Any])?[loopCount] as? Int
+		}.first ?? 0
+		remainingLoops = loops == 0 ? .max : loops
+	}
+
+	/// Returns nil after the animation has been repeated enough times.
+	func nextFrame() -> (image: UIImage, duration: Duration)? {
+		if index == frameCount {
+			index = 0
+			remainingLoops -= 1
+		}
+		let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+		guard remainingLoops > 0, let source, let image = CGImageSourceCreateImageAtIndex(source, index, options) else {
+			return nil
+		}
+		defer { index += 1 }
+		return (UIImage(cgImage: image), duration(of: index, in: source))
+	}
+
+	private func duration(of index: Int, in source: CGImageSource) -> Duration {
+		let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+		let delay = Self.formats.lazy.compactMap { format, delay, _ in
+			(properties?[format] as? [CFString: Any])?[delay] as? Double
+		}.first ?? 0
+		// Browsers also slow down animations that don't have a sensible frame rate.
+		return .seconds(delay > 0.01 ? delay : 0.1)
 	}
 }
