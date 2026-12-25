@@ -55,6 +55,7 @@ struct TimelineView: UIViewRepresentable {
 		private var insets = EdgeInsets()
 		private var isLive = true
 		private var handledScrollRequest = 0
+		private var menuSnapshot: UIImage?
 		private var activeSwipe: (item: TimelineItem, state: ReplySwipe)?
 		var onReachStart: () -> Void = {}
 		var onReachEnd: () -> Void = {}
@@ -374,7 +375,8 @@ struct TimelineView: UIViewRepresentable {
 			_ collectionView: UICollectionView, contextMenuConfiguration configuration: UIContextMenuConfiguration,
 			highlightPreviewForItemAt indexPath: IndexPath
 		) -> UITargetedPreview? {
-			targetedPreview(indexPath)
+			menuSnapshot = nil
+			return targetedPreview(indexPath)
 		}
 
 		func collectionView(
@@ -391,11 +393,12 @@ struct TimelineView: UIViewRepresentable {
 			}
 			let frame = container.convert(cell.bounds, from: cell)
 			let visible = frame.inset(by: UIEdgeInsets(top: -1, left: 4, bottom: -1, right: 4))
-			let snapshot = UIGraphicsImageRenderer(bounds: visible).image { _ in
+			// The timeline may already be moving when the menu closes, so a new snapshot could have the wrong content.
+			let snapshot = menuSnapshot ?? UIGraphicsImageRenderer(bounds: visible).image { _ in
 				container.drawHierarchy(in: container.bounds, afterScreenUpdates: false)
 			}
+			menuSnapshot = snapshot
 			let view = UIImageView(image: snapshot)
-			view.frame.size = visible.size
 			let parameters = UIPreviewParameters()
 			parameters.backgroundColor = .systemBackground
 			parameters.visiblePath = UIBezierPath(roundedRect: view.bounds, cornerRadius: 16)
