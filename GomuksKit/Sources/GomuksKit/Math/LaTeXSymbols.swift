@@ -90,7 +90,7 @@ enum LaTeXSymbols {
 		"dddot": "\u{20db}", "breve": "\u{306}", "bar": "\u{304}", "vec": "\u{20d7}", "mathring": "\u{30a}",
 	]
 
-	static let spaces = [
+	static let spaces: [String: Double] = [
 		"quad": 1, "qquad": 2, ",": 3 / 18.0, "thinspace": 3 / 18.0, ":": 4 / 18.0, ">": 4 / 18.0, "medspace": 4 / 18.0,
 		";": 5 / 18.0, "thickspace": 5 / 18.0, "!": -3 / 18.0, "negthinspace": -3 / 18.0, " ": 0.25, "enspace": 0.5,
 		"space": 0.25, "nobreakspace": 0.25,
