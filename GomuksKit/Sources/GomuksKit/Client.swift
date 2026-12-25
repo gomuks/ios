@@ -686,7 +686,7 @@ public final class Client {
 	}
 
 	public func sendLocation(
-		_ location: GeoLocation, description: String, in room: RoomStore, replyTo: Event? = nil,
+		_ location: GeoLocation, description: String, in room: RoomStore, replyTo: Event? = nil, editing: Event? = nil,
 		threadRoot: String? = nil, lastThreadEvent: String? = nil
 	) async throws {
 		let uri = JSONValue.string(location.uri)
@@ -695,7 +695,7 @@ public final class Client {
 			baseContent: [
 				"msgtype": "m.location", "body": .string(description.isEmpty ? "Location" : description), "geo_uri": uri,
 			],
-			replyTo: replyTo, threadRoot: threadRoot, lastThreadEvent: lastThreadEvent,
+			replyTo: replyTo, editing: editing, threadRoot: threadRoot, lastThreadEvent: lastThreadEvent,
 			extra: [
 				"org.matrix.msc3488.asset": ["type": "m.pin"],
 				"org.matrix.msc3488.location": ["uri": uri, "description": .string(description)],

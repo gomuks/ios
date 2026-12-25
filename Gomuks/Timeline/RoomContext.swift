@@ -36,6 +36,8 @@ final class RoomContext {
 	}
 	var replyTo: Event?
 	private(set) var editing: Event?
+	/// Stickers have their own event type, which can't be changed by editing.
+	var isEditingSticker: Bool { editing?.type == EventType.sticker }
 	var attachment: Attachment?
 	let previews = PreviewDrafts()
 	var reactionTarget: Event?
@@ -56,6 +58,7 @@ final class RoomContext {
 	private(set) var scrollRequest = 0
 
 	@ObservationIgnored private var draftBeforeEditing = ""
+	@ObservationIgnored private var attachmentBeforeEditing: Attachment?
 	@ObservationIgnored private var jumpID = 0
 	@ObservationIgnored private var highlightTask: Task<Void, Never>?
 
@@ -113,18 +116,26 @@ final class RoomContext {
 	func startEditing(_ event: Event) {
 		if editing == nil {
 			draftBeforeEditing = draft
+			attachmentBeforeEditing = attachment
+		} else {
+			attachment?.discard()
 		}
 		withAnimation(.keyboard) {
 			editing = event
 			replyTo = nil
-			draft = event.localContent?.editSource ?? event.content["body"]?.string ?? ""
+			attachment = event.editableMedia.map(Attachment.init(content:))
+			draft = event.editableText
 			previews.reset(to: event.urlPreviews)
 		}
 		wantsFocus = true
 	}
 
-	func cancelEditing() {
+	/// Goes back to the message that was being written before editing.
+	func stopEditing() {
 		previews.reset()
+		attachment?.discard()
+		attachment = attachmentBeforeEditing
+		attachmentBeforeEditing = nil
 		draft = draftBeforeEditing
 		editing = nil
 		saveDraft()

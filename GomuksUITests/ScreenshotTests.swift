@@ -216,6 +216,51 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("attachments-sent")
 	}
 
+	func testEditingAttachments() throws {
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		let composer = app.descendants(matching: .any)["composer"].firstMatch
+		let text = "Edit test \(Int(Date.now.timeIntervalSince1970))"
+		composer.tap()
+		composer.typeText(text)
+		app.buttons["send"].tap()
+		let sent = timeline.staticTexts[text].firstMatch
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		sleep(3)
+
+		func edit() {
+			sent.press(forDuration: 1)
+			XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+			app.buttons["Edit"].tap()
+			XCTAssertTrue(app.staticTexts["Editing message"].waitForExistence(timeout: 5))
+		}
+
+		edit()
+		app.buttons["Attach"].firstMatch.tap()
+		XCTAssertTrue(app.buttons["Photo or Video"].waitForExistence(timeout: 5))
+		XCTAssertFalse(app.buttons["Sticker"].exists)
+		app.buttons["Photo or Video"].firstMatch.tap()
+		let photo = app.images.matching(NSPredicate(format: "label CONTAINS 'Photo'")).firstMatch
+		XCTAssertTrue(photo.waitForExistence(timeout: 20))
+		photo.tap()
+		XCTAssertTrue(app.staticTexts["Ready to send"].waitForExistence(timeout: 60))
+		screenshot("edit-attachment-added")
+		app.buttons["send"].tap()
+		sleep(4)
+		screenshot("edit-attachment-added-sent")
+
+		edit()
+		XCTAssertTrue(app.staticTexts["Attached"].waitForExistence(timeout: 5))
+		sleep(2)
+		screenshot("edit-attachment-existing")
+		app.buttons["Remove attachment"].tap()
+		XCTAssertTrue(app.staticTexts["Attached"].waitForNonExistence(timeout: 5))
+		app.buttons["send"].tap()
+		sleep(4)
+		XCTAssertTrue(sent.exists)
+		screenshot("edit-attachment-removed")
+	}
+
 	func testURLPreview() throws {
 		try openRoom()
 		let composer = app.descendants(matching: .any)["composer"].firstMatch

@@ -5,13 +5,20 @@ import SwiftUI
 
 /// Picks the location in the center of a map.
 struct LocationPicker: View {
+	let isEditing: Bool
 	let onSend: (GeoLocation, _ description: String) -> Void
 
 	@State private var position = MapCameraPosition.userLocation(fallback: .automatic)
 	@State private var center: CLLocationCoordinate2D?
-	@State private var description = ""
+	@State private var description: String
 	@State private var locationManager = CLLocationManager()
 	@Environment(\.dismiss) private var dismiss
+
+	init(description: String, isEditing: Bool, onSend: @escaping (GeoLocation, _ description: String) -> Void) {
+		self.isEditing = isEditing
+		self.onSend = onSend
+		_description = State(initialValue: description)
+	}
 
 	var body: some View {
 		NavigationStack {
@@ -37,14 +44,14 @@ struct LocationPicker: View {
 						.glassEffect()
 						.padding()
 				}
-				.navigationTitle("Send location")
+				.navigationTitle(isEditing ? "Change to location" : "Send location")
 				.navigationBarTitleDisplayMode(.inline)
 				.toolbar {
 					ToolbarItem(placement: .cancellationAction) {
 						Button(role: .close) { dismiss() }
 					}
 					ToolbarItem(placement: .confirmationAction) {
-						Button("Send", systemImage: "arrow.up") {
+						Button(isEditing ? "Save edit" : "Send", systemImage: isEditing ? "checkmark" : "arrow.up") {
 							if let center {
 								dismiss()
 								onSend(GeoLocation(latitude: center.latitude, longitude: center.longitude), description)

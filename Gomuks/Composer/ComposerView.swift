@@ -79,6 +79,10 @@ struct ComposerView: View {
 		}
 		.sheet(isPresented: $isPickingGIF) {
 			GIFPicker(room: room) { gif in
+				guard context.editing == nil else {
+					attach(Attachment(content: gif.messageContent))
+					return
+				}
 				submit { try await client.sendMessage(
 					"", in: room, baseContent: gif.messageContent, replyTo: $0, threadRoot: context.threadRoot,
 					lastThreadEvent: context.lastThreadEvent
@@ -86,7 +90,13 @@ struct ComposerView: View {
 			}
 		}
 		.sheet(isPresented: $isPickingLocation) {
-			LocationPicker { location, description in
+			LocationPicker(
+				description: context.editing == nil ? "" : context.draft, isEditing: context.editing != nil
+			) { location, description in
+				if let editing = context.editing {
+					change(editing, to: location, description: description)
+					return
+				}
 				submit { try await client.sendLocation(
 					location, description: description, in: room, replyTo: $0, threadRoot: context.threadRoot,
 					lastThreadEvent: context.lastThreadEvent
@@ -116,7 +126,7 @@ struct ComposerView: View {
 	private var composer: some View {
 		GlassEffectContainer(spacing: 8) {
 			HStack(alignment: .bottom, spacing: 8) {
-				if context.editing == nil, !recorder.isRecording {
+				if !recorder.isRecording {
 					attachmentMenu
 				}
 				VStack(alignment: .leading, spacing: 0) {
@@ -175,7 +185,9 @@ struct ComposerView: View {
 			}
 			Button("File", systemImage: "folder") { isPickingFile = true }
 			Button("Voice Message", systemImage: "mic", action: startRecording)
-			Button("Sticker", systemImage: "face.dashed") { isPickingSticker = true }
+			if context.editing == nil {
+				Button("Sticker", systemImage: "face.dashed") { isPickingSticker = true }
+			}
 			Button("GIF", systemImage: "sparkles.rectangle.stack") { isPickingGIF = true }
 			Button("Location", systemImage: "mappin.and.ellipse") { isPickingLocation = true }
 		} label: {
@@ -211,14 +223,22 @@ struct ComposerView: View {
 	}
 
 	private func attach(_ file: URL, isVoice: Bool) {
-		context.attachment?.discard()
 		let attachment = Attachment(file: file, isVoice: isVoice)
+		guard !context.isEditingSticker else {
+			attachment.discard()
+			return
+		}
 		attachment.upload(with: client.connection, encrypt: room.meta.isEncrypted)
+		attach(attachment)
+	}
+
+	private func attach(_ attachment: Attachment) {
+		context.attachment?.discard()
 		withAnimation(.keyboard) { context.attachment = attachment }
 	}
 
 	private func paste(_ item: NSItemProvider) {
-		guard context.editing == nil, let type = item.mediaType else {
+		guard !context.isEditingSticker, let type = item.mediaType else {
 			return
 		}
 		session.perform {
@@ -281,8 +301,6 @@ struct ComposerView: View {
 		var baseContent: JSONValue?
 		if case .ready(let content)? = context.attachment?.state {
 			baseContent = content
-		} else if let editing, MediaContent(editing.content) != nil {
-			baseContent = editing.content
 		}
 		let previews = offersPreviews || editing != nil ? context.previews.previews : []
 		let isShowingNewest = context.isShowingNewest
@@ -290,13 +308,13 @@ struct ComposerView: View {
 		withAnimation(.keyboard) {
 			if editing == nil {
 				context.draft = ""
+				context.replyTo = nil
+				context.attachment?.discard()
+				context.attachment = nil
+				context.previews.reset()
 			} else {
-				context.cancelEditing()
+				context.stopEditing()
 			}
-			context.replyTo = nil
-			context.attachment?.discard()
-			context.attachment = nil
-			context.previews.reset()
 		}
 		stopTyping()
 		session.perform {
@@ -318,6 +336,15 @@ struct ComposerView: View {
 					context.replyTo = replyTo
 				}
 				throw error
+			}
+		}
+	}
+
+	private func change(_ event: Event, to location: GeoLocation, description: String) {
+		session.perform {
+			try await client.sendLocation(location, description: description, in: room, editing: event)
+			if context.editing?.eventID == event.eventID {
+				withAnimation(.keyboard) { context.stopEditing() }
 			}
 		}
 	}
@@ -399,7 +426,7 @@ private struct ComposerContextBar: View {
 		VStack(spacing: 0) {
 			if let editing = context.editing {
 				bar("Editing message", EventSummary.text(editing, in: context.room), icon: "pencil") {
-					context.cancelEditing()
+					context.stopEditing()
 				}
 			} else if let replyTo = context.replyTo {
 				bar(
@@ -410,7 +437,7 @@ private struct ComposerContextBar: View {
 				}
 			}
 			if let attachment = context.attachment {
-				AttachmentBar(attachment: attachment) {
+				AttachmentBar(attachment: attachment, canRemove: !context.isEditingSticker) {
 					attachment.discard()
 					withAnimation(.keyboard) { context.attachment = nil }
 				} retry: {
@@ -461,10 +488,12 @@ struct CancelButton: View {
 
 private struct AttachmentBar: View {
 	let attachment: Attachment
+	let canRemove: Bool
 	let cancel: () -> Void
 	let retry: () -> Void
 	@State private var thumbnail: UIImage?
 	@Environment(\.displayScale) private var displayScale
+	@Environment(Session.self) private var session
 
 	var body: some View {
 		HStack(spacing: 10) {
@@ -484,7 +513,7 @@ private struct AttachmentBar: View {
 				case .uploading(let progress):
 					ProgressView(value: progress)
 				case .ready:
-					Text("Ready to send").font(.caption).foregroundStyle(.secondary)
+					Text(attachment.file == nil ? "Attached" : "Ready to send").font(.caption).foregroundStyle(.secondary)
 				case .failed(let error):
 					Button("\(error) Tap to retry.", action: retry)
 						.buttonStyle(.plain)
@@ -494,18 +523,43 @@ private struct AttachmentBar: View {
 				}
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
-			CancelButton(action: cancel)
+			if canRemove {
+				Button("Remove attachment", systemImage: "xmark.circle.fill", action: cancel)
+					.buttonStyle(.icon(width: 36, height: 36))
+					.foregroundStyle(.secondary)
+			}
 		}
 		.padding(.leading, 12)
 		.padding(.trailing, 6)
 		.padding(.top, 10)
-		.task(id: attachment.file) {
-			let request = QLThumbnailGenerator.Request(
-				fileAt: attachment.file, size: CGSize(width: 44, height: 44), scale: displayScale,
-				representationTypes: .thumbnail
-			)
-			thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).uiImage
+		.task(id: ObjectIdentifier(attachment)) {
+			thumbnail = nil
+			thumbnail = await loadThumbnail()
 		}
+	}
+
+	private func loadThumbnail() async -> UIImage? {
+		if let file = attachment.file {
+			let request = QLThumbnailGenerator.Request(
+				fileAt: file, size: CGSize(width: 44, height: 44), scale: displayScale, representationTypes: .thumbnail
+			)
+			return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).uiImage
+		}
+		guard case .ready(let content) = attachment.state else {
+			return nil
+		}
+		let item = (content["items"] ?? content["itemtypes"])?.array?.first ?? content
+		guard let media = MediaContent(item, isSticker: content["msgtype"] == "m.sticker") else {
+			return nil
+		}
+		let isImage = media.kind == .image
+		guard let uri = isImage ? media.uri : media.thumbnailURI else {
+			return nil
+		}
+		let isEncrypted = isImage ? media.isEncrypted : media.isThumbnailEncrypted
+		return try? await session.media.image(
+			ImageRequest(uri: uri, isEncrypted: isEncrypted, maxPixelSize: 256)
+		).image
 	}
 }
 

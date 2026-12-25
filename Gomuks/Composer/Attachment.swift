@@ -5,7 +5,7 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A file being uploaded for the next message.
+/// Media for the next message or edit: either a file that's being uploaded or something that's already on the server.
 @MainActor @Observable
 final class Attachment {
 	enum State {
@@ -14,23 +14,36 @@ final class Attachment {
 		case failed(String)
 	}
 
-	let file: URL
+	/// The local file, or nil if the media was already on the server.
+	let file: URL?
+	let name: String
 	let isVoice: Bool
-	private(set) var state = State.uploading(0)
+	private(set) var state: State
 	@ObservationIgnored private var task: Task<Void, Never>?
 
 	/// Formats that most other clients can't show, which the backend converts to JPEG like it does for gomuks web.
 	private static let nonPortableImages: [UTType] = [.heic, .heif, .tiff, .bmp]
 
-	var name: String { file.lastPathComponent }
-	var type: UTType { UTType(filenameExtension: file.pathExtension) ?? .data }
-
 	init(file: URL, isVoice: Bool = false) {
 		self.file = file
 		self.isVoice = isVoice
+		name = file.lastPathComponent
+		state = .uploading(0)
+	}
+
+	init(content: JSONValue) {
+		file = nil
+		let media = MediaContent(content, isSticker: content["msgtype"] == "m.sticker")
+		isVoice = media?.kind == .voice
+		name = media?.filename ?? "Gallery"
+		state = .ready(content)
 	}
 
 	func upload(with connection: BackendConnection, encrypt: Bool) {
+		guard let file else {
+			return
+		}
+		let type = UTType(filenameExtension: file.pathExtension) ?? .data
 		var query = ["encrypt": String(encrypt), "filename": name]
 		if isVoice {
 			query["voice_message"] = "true"
@@ -67,7 +80,9 @@ final class Attachment {
 
 	func discard() {
 		cancel()
-		try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+		if let file {
+			try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+		}
 	}
 
 	/// Copies a file to its own temporary directory, so that it stays available with its original name.

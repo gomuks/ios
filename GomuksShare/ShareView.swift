@@ -180,9 +180,12 @@ private struct AttachmentRow: View {
 			}
 		}
 		.task {
+			guard let file = attachment.file else {
+				return
+			}
 			// Decoding whole images could exceed the memory limit of extensions.
 			let scaled = Self.thumbnailSize * 3
-			thumbnail = await Self.loadThumbnail(attachment.file, size: scaled)
+			thumbnail = await Self.loadThumbnail(file, size: scaled)
 		}
 	}
 
