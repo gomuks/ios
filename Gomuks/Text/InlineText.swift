@@ -20,6 +20,10 @@ struct InlineText: View {
 		} : []
 	}
 
+	private var hasSpoilers: Bool {
+		content.contains { $0.style.spoiler != nil }
+	}
+
 	private var hasHiddenSpoilers: Bool {
 		content.contains { isHidden($0.style) }
 	}
@@ -32,20 +36,29 @@ struct InlineText: View {
 
 	var body: some View {
 		Group {
-			if hasPills || hasHiddenSpoilers {
-				text.textRenderer(DecoratedTextRenderer())
-					.accessibilityRepresentation { spokenText }
+			// Observing the text layout is slow, so it can't be done for all messages.
+			if hasSpoilers {
+				decoratedText.overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+					if hasHiddenSpoilers {
+						SpoilerOverlay(layouts: layouts).transition(.opacity)
+					}
+				}
 			} else {
-				text
-			}
-		}
-		.overlayPreferenceValue(Text.LayoutKey.self) { layouts in
-			if hasHiddenSpoilers {
-				SpoilerOverlay(layouts: layouts).transition(.opacity)
+				decoratedText
 			}
 		}
 		.fixedSize(horizontal: false, vertical: true)
 		.task(id: imageURIs) { await loadImages() }
+	}
+
+	@ViewBuilder
+	private var decoratedText: some View {
+		if hasPills || hasHiddenSpoilers {
+			text.textRenderer(DecoratedTextRenderer())
+				.accessibilityRepresentation { spokenText }
+		} else {
+			text
+		}
 	}
 
 	private var text: Text {
