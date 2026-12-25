@@ -130,6 +130,7 @@ struct ComposerView: View {
 						inputRow
 					}
 				}
+				.clipShape(.rect(cornerRadius: 22))
 				// Interactive glass would block taps on the part of the attachment menu that's on top of it.
 				.glassEffect(in: .rect(cornerRadius: 22))
 			}
@@ -415,6 +416,7 @@ private struct ComposerContextBar: View {
 				} retry: {
 					attachment.upload(with: session.client.connection, encrypt: context.room.meta.isEncrypted)
 				}
+				.transition(.composerBar)
 			}
 		}
 	}
@@ -433,6 +435,17 @@ private struct ComposerContextBar: View {
 		.padding(.leading, 16)
 		.padding(.trailing, 6)
 		.padding(.top, 8)
+		.transition(.composerBar)
+	}
+}
+
+extension AnyTransition {
+	/// Keeps the bar in place above the text field while the edge of the composer moves over it.
+	static var composerBar: AnyTransition {
+		.move(edge: .top).combined(with: .asymmetric(
+			insertion: .opacity.animation(.easeInOut(duration: 0.15)),
+			removal: .opacity.animation(.easeInOut(duration: 0.2))
+		))
 	}
 }
 

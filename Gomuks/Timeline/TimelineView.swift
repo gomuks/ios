@@ -31,7 +31,7 @@ struct TimelineView: UIViewRepresentable {
 		coordinator.onReachStart = onReachStart
 		coordinator.onReachEnd = onReachEnd
 		coordinator.showsReceipts = showsReceipts
-		coordinator.update(insets: insets, animated: context.transaction.animation != nil)
+		coordinator.update(insets: insets, animation: context.transaction.animation)
 		let hasSwitched = coordinator.update(items: items, isLoading: isLoading, isLive: isLive)
 		coordinator.handleScrollRequest(
 			self.context.scrollRequest, target: self.context.highlightedEvent, animated: !hasSwitched
@@ -142,7 +142,7 @@ struct TimelineView: UIViewRepresentable {
 
 		// MARK: Updates
 
-		func update(insets: EdgeInsets, animated: Bool) {
+		func update(insets: EdgeInsets, animation: Animation?) {
 			guard insets != self.insets else {
 				return
 			}
@@ -160,8 +160,8 @@ struct TimelineView: UIViewRepresentable {
 					collectionView.contentOffset.y = offset.y - delta
 				}
 			}
-			if animated {
-				UIView.animate(withDuration: 0.25, animations: apply)
+			if let animation {
+				UIView.animate(animation, changes: apply)
 			} else {
 				apply()
 			}

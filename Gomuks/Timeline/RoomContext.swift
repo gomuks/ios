@@ -106,7 +106,7 @@ final class RoomContext {
 		guard editing == nil else {
 			return
 		}
-		replyTo = event
+		withAnimation(.snappy) { replyTo = event }
 		wantsFocus = true
 	}
 
@@ -114,10 +114,12 @@ final class RoomContext {
 		if editing == nil {
 			draftBeforeEditing = draft
 		}
-		editing = event
-		replyTo = nil
-		draft = event.localContent?.editSource ?? event.content["body"]?.string ?? ""
-		previews.reset(to: event.urlPreviews)
+		withAnimation(.snappy) {
+			editing = event
+			replyTo = nil
+			draft = event.localContent?.editSource ?? event.content["body"]?.string ?? ""
+			previews.reset(to: event.urlPreviews)
+		}
 		wantsFocus = true
 	}
 
@@ -131,8 +133,10 @@ final class RoomContext {
 	/// Puts a message that failed to send back into the composer.
 	func undoSend(_ event: Event) {
 		client.discardFailed(event, in: room)
-		draft = event.localContent?.editSource ?? event.content["body"]?.string ?? ""
-		replyTo = event.isFallbackReply ? nil : event.replyTo.flatMap(room.event)
+		withAnimation(.snappy) {
+			draft = event.localContent?.editSource ?? event.content["body"]?.string ?? ""
+			replyTo = event.isFallbackReply ? nil : event.replyTo.flatMap(room.event)
+		}
 		wantsFocus = true
 	}
 

@@ -59,6 +59,7 @@ struct PreviewDraftBar: View {
 						.frame(maxWidth: .infinity, alignment: .leading)
 					CancelButton { withAnimation(.snappy) { drafts.remove(preview) } }
 				}
+				.transition(.composerBar)
 			}
 			ForEach(drafts.suggestions, id: \.self) { link in
 				Button {
