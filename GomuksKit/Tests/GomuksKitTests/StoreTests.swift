@@ -220,6 +220,20 @@ struct StoreTests {
 		#expect(room.viaServers(ownUserID: "@me:example.com") == ["example.com", "small.com", "big.com"])
 	}
 
+	@Test func describesTypingUsers() throws {
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 1)]]])
+		let room = try #require(store.rooms["!a"])
+		func description(_ userIDs: String...) -> String? {
+			room.applyTyping(userIDs.map { "@\($0):example.com" })
+			return room.typingDescription(excluding: store.userID)
+		}
+		#expect(description() == nil)
+		#expect(description("me") == nil)
+		#expect(description("me", "alice") == "alice is typing")
+		#expect(description("alice", "bob") == "alice and bob are typing")
+		#expect(description("alice", "bob", "carol") == "3 people are typing")
+	}
+
 	@Test func updatesPreviewSenderWhenMemberIsLoaded() throws {
 		sync(["rooms": ["!a": [
 			"meta": meta("!a", name: "A", timestamp: 1, ["preview_event_rowid": 1]), "events": [event(1, "Hi")],

@@ -41,7 +41,8 @@ struct ThreadView: View {
 		}
 		.safeAreaInset(edge: .bottom, spacing: 0) { ComposerView(context: context) }
 		.navigationTitle("Thread")
-		.navigationSubtitle(room.meta.displayName)
+		.navigationSubtitle(room.typingDescription(excluding: session.client.userID) ?? room.meta.displayName)
+		.task(id: room.typing) { room.typing.forEach { session.client.requestMember($0, in: room) } }
 		.modifier(MessageActions(context: context))
 		.task {
 			session.client.requestEvent(rootID, in: room)

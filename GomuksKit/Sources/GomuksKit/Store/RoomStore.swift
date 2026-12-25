@@ -454,6 +454,15 @@ public final class RoomStore: Identifiable {
 		lastOpened = .now
 	}
 
+	public func typingDescription(excluding ownUserID: String) -> String? {
+		let others = typing.filter { $0 != ownUserID }
+		return switch others.count {
+		case 0: nil
+		case 1...2: "\(humanJoin(others.map(displayName))) \(others.count == 1 ? "is" : "are") typing"
+		default: "\(others.count) people are typing"
+		}
+	}
+
 	func applyTyping(_ userIDs: [String]) {
 		if typing != userIDs {
 			typing = userIDs

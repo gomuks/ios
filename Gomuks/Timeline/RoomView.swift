@@ -125,27 +125,7 @@ struct RoomView: View {
 				Button {
 					session.panel = .room(room.roomID)
 				} label: {
-					HStack(spacing: 8) {
-						AvatarView(room: room.meta, size: 32)
-						VStack(alignment: .leading, spacing: 0) {
-							HStack(spacing: 4) {
-								Text(room.meta.displayName).font(.headline).lineLimit(1)
-								if room.meta.isEncrypted {
-									Image(systemName: "lock.fill")
-										.font(.caption2)
-										.foregroundStyle(.secondary)
-										.accessibilityLabel("Encrypted")
-								}
-							}
-							if let topic = room.meta.topic {
-								Text(topic.split(separator: "\n").first.map(String.init) ?? "")
-									.font(.caption)
-									.foregroundStyle(.secondary)
-									.lineLimit(1)
-							}
-						}
-					}
-					.contentShape(.rect)
+					RoomHeader(room: room).contentShape(.rect)
 				}
 				.buttonStyle(.plain)
 				.accessibilityHint("Opens room info")
@@ -157,6 +137,55 @@ struct RoomView: View {
 				Button("Pinned messages", systemImage: "pin") {
 					session.panel = .pinnedMessages(room.roomID)
 				}
+			}
+		}
+	}
+}
+
+private struct RoomHeader: View {
+	let room: RoomStore
+	@Environment(Session.self) private var session
+
+	var body: some View {
+		let typing = room.typingDescription(excluding: session.client.userID)
+		HStack(spacing: 8) {
+			AvatarView(room: room.meta, size: 32)
+			VStack(alignment: .leading, spacing: 0) {
+				HStack(spacing: 4) {
+					Text(room.meta.displayName).font(.headline).lineLimit(1)
+					if room.meta.isEncrypted {
+						Image(systemName: "lock.fill")
+							.font(.caption2)
+							.foregroundStyle(.secondary)
+							.accessibilityLabel("Encrypted")
+					}
+				}
+				subtitle(typing: typing)
+					.font(.caption)
+					.foregroundStyle(.secondary)
+					.lineLimit(1)
+			}
+		}
+		.animation(.default, value: typing)
+		.task(id: room.typing) { room.typing.forEach { session.client.requestMember($0, in: room) } }
+	}
+
+	private func subtitle(typing: String?) -> some View {
+		ZStack(alignment: .leading) {
+			if let topic = room.meta.topic {
+				// Removing the topic would change the width of the header, which moves it as it's centered.
+				Text(topic.split(separator: "\n").first.map(String.init) ?? "")
+					.opacity(typing == nil ? 1 : 0)
+					.accessibilityHidden(typing != nil)
+			}
+			if let typing {
+				HStack(spacing: 4) {
+					Image(systemName: "ellipsis")
+						.symbolEffect(.variableColor.iterative, options: .repeating)
+						.accessibilityHidden(true)
+					Text(typing)
+				}
+				.transition(.opacity)
 			}
 		}
 	}

@@ -45,7 +45,6 @@ struct ComposerView: View {
 
 	var body: some View {
 		VStack(spacing: 8) {
-			TypingIndicator(room: room)
 			if room.meta.isTombstoned {
 				TombstoneBar(room: room)
 			} else if hasPermission {
@@ -520,34 +519,5 @@ private struct TombstoneBar: View {
 		.padding(.leading, 16)
 		.padding(8)
 		.glassEffect(in: .rect(cornerRadius: 24))
-	}
-}
-
-private struct TypingIndicator: View {
-	let room: RoomStore
-	@Environment(Client.self) private var client
-
-	var body: some View {
-		let typing = room.typing.filter { $0 != client.userID }
-		if !typing.isEmpty {
-			HStack(spacing: 6) {
-				Image(systemName: "ellipsis")
-					.symbolEffect(.variableColor.iterative, options: .repeating)
-				ForEach(typing.prefix(4), id: \.self) { userID in
-					AvatarView(userID: userID, profile: room.member(userID), size: 16)
-				}
-				Text(typing.count > 4
-					? "\(typing.count) users are typing"
-					: "\(humanJoin(typing.map(room.displayName))) \(typing.count == 1 ? "is" : "are") typing")
-					.lineLimit(1)
-			}
-			.font(.caption)
-			.foregroundStyle(.secondary)
-			.padding(.horizontal, 12)
-			.padding(.vertical, 6)
-			.glassEffect()
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.task(id: typing) { typing.prefix(4).forEach { client.requestMember($0, in: room) } }
-		}
 	}
 }
