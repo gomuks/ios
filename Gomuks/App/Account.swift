@@ -52,7 +52,10 @@ final class Account {
 			return
 		}
 		#endif
-		await push.activate()
+		guard let session else {
+			return
+		}
+		await push.activate(client: session.client)
 	}
 
 	#if DEBUG

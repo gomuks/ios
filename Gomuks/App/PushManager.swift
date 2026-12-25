@@ -24,10 +24,15 @@ final class PushManager {
 	@ObservationIgnored private var lastRegistration: Registration?
 
 	/// Asks for permission if it hasn't been asked yet, then requests a push token from the system.
-	func activate() async {
+	func activate(client: Client) async {
 		do {
 			guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else {
 				status = .denied
+				await stop()
+				// The identity is kept if this fails, so that it's tried again on the next connection.
+				if let identity = KeychainItem.pushIdentity.load(), await unregister(identity, client: client) {
+					KeychainItem.pushIdentity.delete()
+				}
 				return
 			}
 			if status != .enabled {
@@ -67,29 +72,40 @@ final class PushManager {
 	}
 
 	func deactivate(client: Client) async {
-		// The system token is invalidated too, so pushes will stop even if the backend can't be reached.
-		UIApplication.shared.unregisterForRemoteNotifications()
-		let center = UNUserNotificationCenter.current()
-		center.removeAllDeliveredNotifications()
-		try? await center.setBadgeCount(0)
 		status = .disabled
-		lastRegistration = nil
+		await stop()
 		guard let identity = KeychainItem.pushIdentity.load() else {
 			return
 		}
 		KeychainItem.pushIdentity.delete()
+		await unregister(identity, client: client)
+	}
+
+	private func stop() async {
+		// The system token is invalidated too, so pushes will stop even if the backend can't be reached.
+		UIApplication.shared.unregisterForRemoteNotifications()
+		lastRegistration = nil
+		let center = UNUserNotificationCenter.current()
+		center.removeAllDeliveredNotifications()
+		try? await center.setBadgeCount(0)
+	}
+
+	@discardableResult
+	private func unregister(_ identity: PushIdentity, client: Client) async -> Bool {
 		let request = Task { try await client.unregisterPush(identity) }
 		let timeout = Task {
 			try await Task.sleep(for: .seconds(5))
 			request.cancel()
 		}
+		defer { timeout.cancel() }
 		do {
 			try await request.value
 			log.info("Unregistered push notifications")
+			return true
 		} catch {
 			log.error("Failed to unregister push notifications: \(error)")
+			return false
 		}
-		timeout.cancel()
 	}
 
 	/// Updates the badge and removes notifications for rooms that have been read.
