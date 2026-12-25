@@ -1,11 +1,9 @@
 import Foundation
 
-extension MemberProfile {
-	public var avatarMedia: MediaContent? {
-		avatarURL.flatMap { url in
-			let source: [String: JSONValue] = avatarIsEncrypted ? ["file": ["url": .string(url)]] : ["url": .string(url)]
-			return MediaContent(.object(source.merging(["msgtype": "m.image", "body": "avatar"]) { old, _ in old }))
-		}
+extension MediaContent {
+	public static func avatar(url: String, isEncrypted: Bool = false) -> MediaContent? {
+		let source: [String: JSONValue] = isEncrypted ? ["file": ["url": .string(url)]] : ["url": .string(url)]
+		return MediaContent(.object(source.merging(["msgtype": "m.image", "body": "avatar"]) { old, _ in old }))
 	}
 }
 

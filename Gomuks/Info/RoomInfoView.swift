@@ -13,7 +13,7 @@ struct RoomInfoView: View {
 		List {
 			Section {
 				VStack(spacing: 8) {
-					AvatarView(room: meta, size: 96)
+					AvatarButton(avatar: AvatarView(room: meta, size: 96))
 					Text(meta.displayName).font(.title2.bold()).multilineTextAlignment(.center)
 					if let alias = meta.canonicalAlias {
 						Text(alias).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)

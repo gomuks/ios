@@ -50,10 +50,10 @@ struct RoomPreviewView: View {
 						Text("\(Text(MatrixID.displayName(inviter, invite.inviterProfile)).bold()) invited you to")
 					}
 				}
-				AvatarView(
+				AvatarButton(avatar: AvatarView(
 					id: invite?.dmUserID ?? roomIDOrAlias, name: name,
 					url: showsAvatar ? summary?["avatar_url"]?.nonEmptyString ?? invite?.avatar : nil, size: 112
-				)
+				))
 				Text(name).font(.title.bold()).multilineTextAlignment(.center)
 				if let count = summary?["num_joined_members"]?.int, count > 0 {
 					Label("^[\(count) member](inflect: true)", systemImage: "person.2").foregroundStyle(.secondary)

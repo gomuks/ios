@@ -350,25 +350,32 @@ final class ScreenshotTests: XCTestCase {
 		XCTAssertTrue(status.exists)
 	}
 
+	private func viewAvatar(screenshotName: String) {
+		app.buttons["View avatar"].firstMatch.tap()
+		let avatar = app.images["avatar"].firstMatch
+		XCTAssertTrue(avatar.waitForExistence(timeout: 10))
+		sleep(1)
+		screenshot(screenshotName)
+		app.swipeUp()
+		XCTAssertTrue(avatar.waitForNonExistence(timeout: 5))
+	}
+
 	func testInfo() throws {
 		try openRoom()
 		app.buttons["room-header"].firstMatch.tap()
 		XCTAssertTrue(app.staticTexts["Room info"].waitForExistence(timeout: 10))
 		sleep(1)
 		screenshot("room-info")
+		if app.buttons["View avatar"].exists {
+			viewAvatar(screenshotName: "room-avatar")
+		}
 		app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Members'")).firstMatch.tap()
 		sleep(2)
 		screenshot("members")
 		app.collectionViews.cells.firstMatch.tap()
 		sleep(3)
 		screenshot("user")
-		app.buttons["View avatar"].firstMatch.tap()
-		let avatar = app.images["avatar"].firstMatch
-		XCTAssertTrue(avatar.waitForExistence(timeout: 10))
-		sleep(1)
-		screenshot("avatar")
-		app.swipeUp()
-		XCTAssertTrue(avatar.waitForNonExistence(timeout: 5))
+		viewAvatar(screenshotName: "avatar")
 		app.swipeUp()
 		sleep(1)
 		screenshot("user-2")
