@@ -56,6 +56,10 @@ struct TimelineView: UIViewRepresentable {
 		private var isLive = true
 		private var handledScrollRequest = 0
 		private var menuSnapshot: UIImage?
+		/// The message that's displayed as the preview of a context menu instead of in the timeline.
+		private var liftedEvent: EventRowID?
+		/// Whether the keyboard was closed by the context menu, or something was added to the composer from it.
+		private var hasMovedDuringMenu = false
 		private var activeSwipe: (item: TimelineItem, state: ReplySwipe)?
 		var onReachStart: () -> Void = {}
 		var onReachEnd: () -> Void = {}
@@ -121,6 +125,7 @@ struct TimelineView: UIViewRepresentable {
 			guard let item = items[id] else {
 				return
 			}
+			cell.isLifted = id == liftedEvent
 			cell.contentConfiguration = UIHostingConfiguration { [swipe = cell.swipe] in
 				EventRow(item: item, context: context, showsReceipts: showsReceipts)
 					.modifier(ReplySwipeEffect(swipe: swipe))
@@ -149,6 +154,7 @@ struct TimelineView: UIViewRepresentable {
 			}
 			let isAtBottom = isAtBottom
 			let delta = insets.bottom - self.insets.bottom
+			hasMovedDuringMenu = liftedEvent != nil
 			self.insets = insets
 			let apply = { [self] in
 				let offset = collectionView.contentOffset
@@ -386,7 +392,62 @@ struct TimelineView: UIViewRepresentable {
 			_ collectionView: UICollectionView, contextMenuConfiguration configuration: UIContextMenuConfiguration,
 			dismissalPreviewForItemAt indexPath: IndexPath
 		) -> UITargetedPreview? {
-			targetedPreview(indexPath)
+			// The preview moves to a fixed position, which would be wrong if the timeline moves along with the keyboard.
+			if hasMovedDuringMenu {
+				UIView.performWithoutAnimation { setLifted(nil) }
+				return emptyPreview(indexPath)
+			}
+			return targetedPreview(indexPath)
+		}
+
+		func collectionView(
+			_ collectionView: UICollectionView, willDisplayContextMenu configuration: UIContextMenuConfiguration,
+			animator: (any UIContextMenuInteractionAnimating)?
+		) {
+			if let indexPath = configuration.identifier as? IndexPath {
+				setLifted(item(at: indexPath)?.id)
+			}
+		}
+
+		func collectionView(
+			_ collectionView: UICollectionView, willEndContextMenuInteraction configuration: UIContextMenuConfiguration,
+			animator: (any UIContextMenuInteractionAnimating)?
+		) {
+			guard let animator else {
+				setLifted(nil)
+				return
+			}
+			let lifted = liftedEvent
+			animator.addCompletion { [weak self] in
+				if self?.liftedEvent == lifted {
+					self?.setLifted(nil)
+				}
+			}
+		}
+
+		private func setLifted(_ id: EventRowID?) {
+			for (event, isLifted) in [(liftedEvent, false), (id, true)] {
+				if let event, let indexPath = dataSource.indexPath(for: .event(event)) {
+					(collectionView.cellForItem(at: indexPath) as? StableCell)?.isLifted = isLifted
+				}
+			}
+			liftedEvent = id
+			hasMovedDuringMenu = false
+		}
+
+		/// Makes the current preview disappear, unlike returning nil, which would display the cell upside down.
+		private func emptyPreview(_ indexPath: IndexPath) -> UITargetedPreview? {
+			guard let cell = collectionView.cellForItem(at: indexPath), container.window != nil else {
+				return nil
+			}
+			let frame = container.convert(cell.bounds, from: cell)
+			let parameters = UIPreviewParameters()
+			parameters.backgroundColor = .clear
+			parameters.visiblePath = UIBezierPath()
+			parameters.shadowPath = UIBezierPath()
+			let view = UIView(frame: CGRect(origin: .zero, size: frame.size))
+			let target = UIPreviewTarget(container: container, center: CGPoint(x: frame.midX, y: frame.midY))
+			return UITargetedPreview(view: view, parameters: parameters, target: target)
 		}
 
 		/// Creates a preview outside of the flipped view, as it would be displayed upside down otherwise.
@@ -468,6 +529,10 @@ struct TimelineView: UIViewRepresentable {
 	/// which would make the collection view get stuck in a layout loop.
 	private final class StableCell: UICollectionViewCell {
 		let swipe = ReplySwipe()
+
+		var isLifted = false {
+			didSet { contentView.layer.opacity = isLifted ? 0 : 1 }
+		}
 
 		/// Rows would otherwise grow and shrink while scrolling past the edges of the screen.
 		override var safeAreaInsets: UIEdgeInsets { .zero }
