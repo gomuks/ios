@@ -52,8 +52,9 @@ private enum RichTextCache {
 		return cache
 	}()
 
-	static func text(_ event: Event) -> RichText {
-		let key = "\(event.roomID) \(event.rowID) \(event.revision)" as NSString
+	static func text(_ event: Event, from backend: BackendID) -> RichText {
+		// Backends in the same room have different events with the same row ID.
+		let key = "\(backend.rawValue) \(event.roomID) \(event.rowID) \(event.revision)" as NSString
 		if let entry = cache.object(forKey: key) {
 			return entry.text
 		}
@@ -67,10 +68,11 @@ struct TextBody: View {
 	let event: Event
 	let room: RoomStore
 	var changes: RichText?
+	@Environment(Client.self) private var client
 
 	var body: some View {
 		let content = RichTextView(
-			text: changes ?? RichTextCache.text(event), roomID: room.roomID,
+			text: changes ?? RichTextCache.text(event, from: client.storage.id), roomID: room.roomID,
 			bigEmoji: event.localContent?.bigEmoji ?? false
 		)
 		switch event.messageType {
