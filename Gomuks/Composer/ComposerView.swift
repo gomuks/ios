@@ -297,6 +297,7 @@ struct ComposerView: View {
 			return
 		}
 		let replyTo = context.replyTo
+		let mentionsRoom = context.mentionsRoom
 		let editing = context.editing
 		var baseContent: JSONValue?
 		if case .ready(let content)? = context.attachment?.state {
@@ -334,7 +335,7 @@ struct ComposerView: View {
 				try await client.sendMessage(
 					text, in: room, baseContent: baseContent, replyTo: replyTo, editing: editing,
 					threadRoot: context.threadRoot, lastThreadEvent: context.lastThreadEvent,
-					urlPreviews: previews, placeholder: placeholder
+					urlPreviews: previews, mentionsRoom: mentionsRoom, placeholder: placeholder
 				)
 				if editing == nil {
 					ShareSuggestions.donate(room.meta, media: session.media)
@@ -345,6 +346,7 @@ struct ComposerView: View {
 			} catch {
 				if context.draft.isEmpty {
 					context.draft = text
+					context.mentionsRoom = mentionsRoom
 					context.replyTo = replyTo
 				}
 				throw error
@@ -362,7 +364,7 @@ struct ComposerView: View {
 	}
 
 	/// Sends something other than the draft, which is left in the composer.
-	private func submit(_ action: @escaping @MainActor (_ replyTo: Event?) async throws -> Void) {
+	private func submit(_ action: @escaping @MainActor (_ replyTo: ReplyTarget?) async throws -> Void) {
 		let replyTo = context.replyTo
 		let isShowingNewest = context.isShowingNewest
 		withAnimation(.keyboard) { context.replyTo = nil }
@@ -429,9 +431,9 @@ struct ComposerView: View {
 	}
 }
 
-/// Shows what the message being written is related to: a reply, an edit or an attachment.
+/// Shows what the message being written is related to, like a reply, an edit or an attachment, and who it mentions.
 private struct ComposerContextBar: View {
-	let context: RoomContext
+	@Bindable var context: RoomContext
 	@Environment(Session.self) private var session
 
 	var body: some View {
@@ -442,8 +444,9 @@ private struct ComposerContextBar: View {
 				}
 			} else if let replyTo = context.replyTo {
 				bar(
-					"Replying to \(context.room.displayName(replyTo.sender))",
-					EventSummary.text(replyTo, in: context.room), icon: "arrowshape.turn.up.left"
+					"Replying to \(context.room.displayName(replyTo.event.sender))",
+					EventSummary.text(replyTo.event, in: context.room), icon: "arrowshape.turn.up.left",
+					canSilence: replyTo.canMention(inThread: context.threadRoot)
 				) {
 					context.replyTo = nil
 				}
@@ -459,10 +462,34 @@ private struct ComposerContextBar: View {
 				}
 				.transition(.composerBar)
 			}
+			if context.canMentionRoom {
+				Toggle(isOn: $context.mentionsRoom) {
+					Label("Mention @room", systemImage: context.mentionsRoom ? "bell" : "bell.slash")
+						.font(.caption.weight(.semibold))
+				}
+				.controlSize(.mini)
+				.padding(.leading, 16)
+				.padding(.trailing, 14)
+				.padding(.top, 10)
+				.transition(.composerBar)
+			}
 		}
 	}
 
-	private func bar(_ title: String, _ detail: String, icon: String, cancel: @escaping () -> Void) -> some View {
+	private var silenceButton: some View {
+		let isSilent = context.replyTo?.isSilent ?? false
+		return Button(
+			isSilent ? "Mention sender" : "Don't mention sender", systemImage: isSilent ? "bell.slash" : "bell"
+		) {
+			context.replyTo?.isSilent.toggle()
+		}
+		.buttonStyle(.icon(width: 36, height: 36))
+		.foregroundStyle(isSilent ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+	}
+
+	private func bar(
+		_ title: String, _ detail: String, icon: String, canSilence: Bool = false, cancel: @escaping () -> Void
+	) -> some View {
 		HStack(spacing: 10) {
 			Image(systemName: icon).foregroundStyle(.tint)
 			VStack(alignment: .leading, spacing: 1) {
@@ -471,7 +498,12 @@ private struct ComposerContextBar: View {
 			}
 			.lineLimit(1)
 			.frame(maxWidth: .infinity, alignment: .leading)
-			CancelButton { withAnimation(.keyboard, cancel) }
+			HStack(spacing: 0) {
+				if canSilence {
+					silenceButton
+				}
+				CancelButton { withAnimation(.keyboard, cancel) }
+			}
 		}
 		.padding(.leading, 16)
 		.padding(.trailing, 6)

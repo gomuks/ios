@@ -140,6 +140,22 @@ public struct Event: Sendable, Identifiable {
 		relation?["is_falling_back"]?.bool ?? false
 	}
 
+	/// True if the event explicitly says who it mentions and the user isn't included.
+	public func omitsMention(of userID: String) -> Bool {
+		guard let mentions = content["m.mentions"] else {
+			return false
+		}
+		return mentions["user_ids"]?.array?.contains(.string(userID)) != true
+	}
+
+	/// True if the text contains `@room`, but the event explicitly doesn't mention the room.
+	public var omitsRoomMention: Bool {
+		guard let mentions = content["m.mentions"], content["body"]?.string?.contains("@room") == true else {
+			return false
+		}
+		return mentions["room"]?.bool != true
+	}
+
 	/// True until the homeserver has accepted the event.
 	public var isLocalEcho: Bool { eventID.hasPrefix("~") }
 

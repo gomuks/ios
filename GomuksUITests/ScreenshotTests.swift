@@ -81,6 +81,46 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("reply")
 	}
 
+	func testMentionOptions() throws {
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		let composer = app.textViews["composer"]
+		let mentionRoom = app.switches["Mention @room"]
+		composer.tap()
+		let message = "UI test \(Int(Date.now.timeIntervalSince1970)) @room"
+		composer.typeText(message)
+		XCTAssertTrue(mentionRoom.waitForExistence(timeout: 5))
+		XCTAssertEqual(mentionRoom.value as? String, "1")
+		mentionRoom.switches.firstMatch.tap()
+		XCTAssertEqual(mentionRoom.value as? String, "0")
+		sleep(1)
+		screenshot("mention-room-disabled")
+		app.buttons["send"].tap()
+		XCTAssertTrue(mentionRoom.waitForNonExistence(timeout: 5))
+		let sent = timeline.staticTexts[message].firstMatch
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		sleep(3)
+		sent.press(forDuration: 1)
+		app.buttons["Edit"].tap()
+		XCTAssertTrue(mentionRoom.waitForExistence(timeout: 5))
+		XCTAssertEqual(mentionRoom.value as? String, "0")
+		app.buttons["Cancel"].firstMatch.tap()
+
+		sent.swipeLeft()
+		let disable = app.buttons["Don't mention sender"]
+		XCTAssertTrue(disable.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("reply-mentioning")
+		disable.tap()
+		XCTAssertTrue(app.buttons["Mention sender"].waitForExistence(timeout: 5))
+		screenshot("reply-silent")
+		let reply = "Silent reply \(Int(Date.now.timeIntervalSince1970))"
+		composer.typeText(reply)
+		app.buttons["send"].tap()
+		XCTAssertTrue(timeline.staticTexts[reply].firstMatch.waitForExistence(timeout: 10))
+		sleep(3)
+	}
+
 	func testInteraction() throws {
 		try openRoom()
 		let timeline = app.collectionViews["timeline"]

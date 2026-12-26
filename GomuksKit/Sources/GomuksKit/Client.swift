@@ -590,34 +590,29 @@ public final class Client {
 	// MARK: Sending
 
 	public func sendMessage(
-		_ text: String, in room: RoomStore, baseContent: JSONValue? = nil, replyTo: Event? = nil,
+		_ text: String, in room: RoomStore, baseContent: JSONValue? = nil, replyTo: ReplyTarget? = nil,
 		editing: Event? = nil, threadRoot: String? = nil, lastThreadEvent: String? = nil, urlPreviews: [JSONValue] = [],
-		extra: [String: JSONValue] = [:], mentioning: String? = nil, placeholder: Event? = nil
+		extra: [String: JSONValue] = [:], mentioning: String? = nil, mentionsRoom: Bool = true,
+		placeholder: Event? = nil
 	) async throws {
 		defer {
 			if let placeholder {
 				room.removePlaceholder(placeholder.rowID)
 			}
 		}
-		var mentionedUsers: [String] = []
-		var relation: [String: JSONValue] = [:]
+		let relation: [String: JSONValue]
 		if let editing {
 			relation = ["rel_type": "m.replace", "event_id": .string(editing.eventID)]
 		} else {
 			relation = Self.relation(replyTo: replyTo, threadRoot: threadRoot, lastThreadEvent: lastThreadEvent)
-			if let replyTo, threadRoot != nil || replyTo.threadRoot == nil {
-				mentionedUsers.append(replyTo.sender)
-			}
 		}
-		if let mentioning {
-			mentionedUsers = [mentioning]
-		}
+		let mentionedUser = mentioning ?? (editing == nil ? replyTo?.mentionedUser(inThread: threadRoot) : nil)
 		var params: [String: JSONValue] = [
 			"room_id": .string(room.roomID),
 			"text": .string(text),
 			"mentions": [
-				"user_ids": .array(mentionedUsers.map(JSONValue.string)),
-				"room": .bool(text.contains("@room")),
+				"user_ids": .array(mentionedUser.map { [.string($0)] } ?? []),
+				"room": .bool(mentionsRoom && text.contains("@room")),
 			],
 		]
 		if !relation.isEmpty {
@@ -641,7 +636,7 @@ public final class Client {
 	}
 
 	private static func relation(
-		replyTo: Event?, threadRoot: String?, lastThreadEvent: String?
+		replyTo: ReplyTarget?, threadRoot: String?, lastThreadEvent: String?
 	) -> [String: JSONValue] {
 		var relation: [String: JSONValue] = [:]
 		if let threadRoot {
@@ -651,10 +646,10 @@ public final class Client {
 			]
 		}
 		if let replyTo {
-			relation["m.in_reply_to"] = ["event_id": .string(replyTo.eventID)]
+			relation["m.in_reply_to"] = ["event_id": .string(replyTo.event.eventID)]
 			if threadRoot != nil {
 				relation["is_falling_back"] = false
-			} else if let root = replyTo.threadRoot {
+			} else if let root = replyTo.event.threadRoot {
 				relation["rel_type"] = "m.thread"
 				relation["event_id"] = .string(root)
 				relation["is_falling_back"] = true
@@ -667,7 +662,7 @@ public final class Client {
 	///
 	/// Returns nil if the backend would handle the text as a command.
 	public func addPlaceholder(
-		_ text: String, in room: RoomStore, baseContent: JSONValue? = nil, replyTo: Event? = nil,
+		_ text: String, in room: RoomStore, baseContent: JSONValue? = nil, replyTo: ReplyTarget? = nil,
 		threadRoot: String? = nil, lastThreadEvent: String? = nil
 	) -> Event? {
 		guard !text.hasPrefix("/") else {
@@ -693,7 +688,7 @@ public final class Client {
 	}
 
 	public func sendCommand(
-		_ invocation: CommandInvocation, in room: RoomStore, attachment: JSONValue? = nil, replyTo: Event? = nil,
+		_ invocation: CommandInvocation, in room: RoomStore, attachment: JSONValue? = nil, replyTo: ReplyTarget? = nil,
 		threadRoot: String? = nil, lastThreadEvent: String? = nil
 	) async throws {
 		let command = invocation.command
@@ -713,7 +708,7 @@ public final class Client {
 	}
 
 	public func sendLocation(
-		_ location: GeoLocation, description: String, in room: RoomStore, replyTo: Event? = nil, editing: Event? = nil,
+		_ location: GeoLocation, description: String, in room: RoomStore, replyTo: ReplyTarget? = nil, editing: Event? = nil,
 		threadRoot: String? = nil, lastThreadEvent: String? = nil
 	) async throws {
 		let uri = JSONValue.string(location.uri)

@@ -32,9 +32,16 @@ final class RoomContext {
 	let threadRoot: String?
 
 	var draft: String {
-		didSet { saveDraft() }
+		didSet {
+			saveDraft()
+			if draft.isEmpty {
+				mentionsRoom = true
+			}
+		}
 	}
-	var replyTo: Event?
+	/// Whether `@room` in the draft notifies everyone. Reset when the draft is cleared.
+	var mentionsRoom = true
+	var replyTo: ReplyTarget?
 	private(set) var editing: Event?
 	/// Stickers have their own event type, which can't be changed by editing.
 	var isEditingSticker: Bool { editing?.type == EventType.sticker }
@@ -65,6 +72,7 @@ final class RoomContext {
 	private(set) var scrollRequest = 0
 
 	@ObservationIgnored private var draftBeforeEditing = ""
+	@ObservationIgnored private var mentionsRoomBeforeEditing = true
 	@ObservationIgnored private var attachmentBeforeEditing: Attachment?
 	@ObservationIgnored private var jumpID = 0
 	@ObservationIgnored private var highlightTask: Task<Void, Never>?
@@ -112,17 +120,22 @@ final class RoomContext {
 
 	// MARK: Composer
 
+	var canMentionRoom: Bool {
+		draft.contains("@room") && (editing != nil || command == nil)
+	}
+
 	func reply(to event: Event) {
 		guard editing == nil else {
 			return
 		}
-		withAnimation(.keyboard) { replyTo = event }
+		withAnimation(.keyboard) { replyTo = ReplyTarget(event) }
 		wantsFocus = true
 	}
 
 	func startEditing(_ event: Event) {
 		if editing == nil {
 			draftBeforeEditing = draft
+			mentionsRoomBeforeEditing = mentionsRoom
 			attachmentBeforeEditing = attachment
 		} else {
 			attachment?.discard()
@@ -132,6 +145,7 @@ final class RoomContext {
 			replyTo = nil
 			attachment = event.editableMedia.map(Attachment.init(content:))
 			draft = event.editableText
+			mentionsRoom = !event.omitsRoomMention
 			previews.reset(to: event.urlPreviews)
 		}
 		wantsFocus = true
@@ -144,6 +158,7 @@ final class RoomContext {
 		attachment = attachmentBeforeEditing
 		attachmentBeforeEditing = nil
 		draft = draftBeforeEditing
+		mentionsRoom = mentionsRoomBeforeEditing
 		editing = nil
 		saveDraft()
 	}
@@ -153,7 +168,11 @@ final class RoomContext {
 		client.discardFailed(event, in: room)
 		withAnimation(.keyboard) {
 			draft = event.localContent?.editSource ?? event.content["body"]?.string ?? ""
-			replyTo = event.isFallbackReply ? nil : event.replyTo.flatMap(room.event)
+			mentionsRoom = !event.omitsRoomMention
+			replyTo = event.isFallbackReply ? nil : event.replyTo.flatMap(room.event).map {
+				// The backend never includes the user's own ID in mentions.
+				ReplyTarget($0, isSilent: $0.sender != client.userID && event.omitsMention(of: $0.sender))
+			}
 		}
 		wantsFocus = true
 	}
