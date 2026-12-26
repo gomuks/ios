@@ -57,4 +57,5 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks -destination 'platform=
 ```
 
 Debug builds block all commands that change something outside `GOMUKS_WRITE_ROOM` when it's set.
-Some tests expect specific messages to exist in the room.
+Some tests expect specific messages to exist in the room. `testMediaLinks` needs a space-separated list of `mxc://` URIs in
+`TEST_RUNNER_GOMUKS_MEDIA_LINKS`.

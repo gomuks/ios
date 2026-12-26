@@ -214,6 +214,20 @@ public actor BackendConnection {
 		return payload
 	}
 
+	/// Finds out the type, name and size of a file without downloading it.
+	public func mediaDetails(_ uri: ContentURI) async throws -> MediaContent {
+		var request = URLRequest(url: mediaURL(uri))
+		request.httpMethod = "HEAD"
+		let (_, response) = try await data(for: request)
+		guard response.statusCode == 200 else {
+			throw BackendError.unexpectedStatus(response.statusCode, nil)
+		}
+		guard let media = MediaContent(uri, response: response) else {
+			throw BackendError.invalidResponse
+		}
+		return media
+	}
+
 	/// Downloads a file to a temporary location that the caller is responsible for deleting.
 	public func download(_ url: URL) async throws -> (URL, HTTPURLResponse) {
 		func attempt() async throws -> (URL, HTTPURLResponse) {

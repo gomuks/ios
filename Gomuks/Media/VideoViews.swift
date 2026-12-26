@@ -132,6 +132,8 @@ struct FullScreenVideo: View {
 
 struct ShareMediaButton: View {
 	let media: MediaContent
+	var title = "Share"
+	var icon = "square.and.arrow.up"
 	@Environment(Session.self) private var session
 	@State private var file: URL?
 	@State private var isLoading = false
@@ -140,7 +142,7 @@ struct ShareMediaButton: View {
 		if let file {
 			ShareLink(item: file)
 		} else {
-			Button("Share", systemImage: "square.and.arrow.up") {
+			Button(title, systemImage: icon) {
 				isLoading = true
 				session.perform {
 					defer { isLoading = false }
@@ -164,6 +166,19 @@ extension UIApplication {
 			top = presented
 		}
 		return top
+	}
+
+	func presentFullScreen(@ViewBuilder _ content: (_ dismiss: @escaping () -> Void) -> some View) {
+		guard let presenter = topViewController else {
+			return
+		}
+		let controller = UIHostingController(
+			rootView: content { [weak presenter] in presenter?.dismiss(animated: true) }
+		)
+		controller.view.backgroundColor = .clear
+		controller.modalPresentationStyle = .overFullScreen
+		controller.modalTransitionStyle = .crossDissolve
+		presenter.present(controller, animated: true)
 	}
 }
 

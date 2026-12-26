@@ -531,6 +531,39 @@ final class ScreenshotTests: XCTestCase {
 		XCTAssertTrue(close.waitForNonExistence(timeout: 5))
 	}
 
+	func testMediaLinks() throws {
+		let links = environment["GOMUKS_MEDIA_LINKS"]?.split(separator: " ").map(String.init) ?? []
+		try XCTSkipIf(links.isEmpty, "No media links configured")
+		try openRoom()
+		let composer = app.descendants(matching: .any)["composer"].firstMatch
+		for (index, link) in links.enumerated() {
+			composer.tap()
+			composer.typeText(link)
+			app.buttons["send"].tap()
+			sleep(4)
+			let sent = app.collectionViews["timeline"].staticTexts[link].firstMatch
+			XCTAssertTrue(sent.waitForExistence(timeout: 10))
+			// The link wraps to multiple lines, so there may not be any text in the middle.
+			sent.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.1)).tap()
+			let close = app.buttons["Close"].firstMatch
+			XCTAssertTrue(close.waitForExistence(timeout: 10))
+			sleep(4)
+			screenshot("media-link-\(index)")
+			let download = app.buttons["Download"].firstMatch
+			if download.exists {
+				download.tap()
+				sleep(4)
+				screenshot("media-link-\(index)-download")
+				app.buttons["Close"].firstMatch.tap()
+				sleep(1)
+			}
+			if close.exists {
+				close.tap()
+			}
+			XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+		}
+	}
+
 	func testSendingReaction() throws {
 		try openRoom()
 		let timeline = app.collectionViews["timeline"]

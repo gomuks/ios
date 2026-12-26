@@ -11,6 +11,28 @@ extension MediaContent {
 		}
 		return MediaContent(.object(content))
 	}
+
+	/// Media that only has an `mxc://` URI, described by the headers of the response for downloading it.
+	init?(_ uri: ContentURI, response: HTTPURLResponse) {
+		let mimeType = response.mimeType ?? "application/octet-stream"
+		let messageType = switch mimeType.split(separator: "/").first {
+		// SVGs can't be decoded by the system.
+		case "image" where mimeType != "image/svg+xml": "m.image"
+		case "video": "m.video"
+		case "audio": "m.audio"
+		default: "m.file"
+		}
+		var info: [String: JSONValue] = ["mimetype": .string(mimeType)]
+		if let size = response.value(forHTTPHeaderField: "Content-Length").flatMap(Int64.init) {
+			info["size"] = .int(size)
+		}
+		self.init([
+			"msgtype": .string(messageType),
+			"body": .string(response.suggestedFilename ?? uri.mediaID),
+			"url": .string(uri.string),
+			"info": .object(info),
+		])
+	}
 }
 
 public struct MediaContent: Sendable, Hashable {

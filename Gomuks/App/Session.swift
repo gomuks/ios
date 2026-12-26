@@ -148,9 +148,13 @@ final class Session {
 		}
 	}
 
-	/// Opens a Matrix link inside the app. Returns false if the link should be opened elsewhere.
+	/// Opens a Matrix or `mxc://` link inside the app. Returns false if the link should be opened elsewhere.
 	@discardableResult
 	func open(_ url: URL, from roomID: String? = nil) -> Bool {
+		if let media = ContentURI(url.absoluteString) {
+			MediaLinkViewer.present(media, session: self)
+			return true
+		}
 		guard let uri = MatrixURI(url) else {
 			return false
 		}

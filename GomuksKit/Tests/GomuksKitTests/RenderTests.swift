@@ -96,6 +96,32 @@ struct RenderTests {
 		#expect(image.uri.string == "mxc://example.com/abc")
 	}
 
+	@Test func describesLinkedMedia() throws {
+		let uri = try #require(ContentURI("mxc://example.com/abc"))
+		func media(_ headers: [String: String]) throws -> MediaContent {
+			let url = try #require(URL(string: "https://gomuks.example.com/_gomuks/media/example.com/abc"))
+			let response = try #require(
+				HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers)
+			)
+			return try #require(MediaContent(uri, response: response))
+		}
+		let image = try media([
+			"Content-Type": "image/png", "Content-Length": "123",
+			"Content-Disposition": "inline; filename=cat.png",
+		])
+		#expect(image.kind == .image)
+		#expect(image.uri == uri)
+		#expect(!image.isEncrypted)
+		#expect(image.filename == "cat.png")
+		#expect(image.byteCount == 123)
+		#expect(try media(["Content-Type": "video/mp4"]).kind == .video)
+		#expect(try media(["Content-Type": "audio/ogg"]).kind == .audio)
+		#expect(try media(["Content-Type": "image/svg+xml"]).kind == .file)
+		let unnamed = try media(["Content-Type": "application/pdf"])
+		#expect(unnamed.kind == .file)
+		#expect(unnamed.filename == "abc.pdf")
+	}
+
 	@Test func survivesMalformedHTML() {
 		for html in ["<", "<b", "</b>", "<b>x", "a < b", "<a href=\"x>y", "&;&#xffffffff;&bogus;", "<li><p></li>"] {
 			_ = RichText(html: html)

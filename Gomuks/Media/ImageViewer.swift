@@ -17,15 +17,9 @@ struct ImageViewer: View {
 
 	/// Presented outside of SwiftUI, as the message that opened the viewer can be scrolled off the screen while it's open.
 	static func present(_ media: MediaContent, session: Session) {
-		guard let presenter = UIApplication.shared.topViewController else {
-			return
+		UIApplication.shared.presentFullScreen { dismiss in
+			ImageViewer(media: media, dismiss: dismiss).environment(session)
 		}
-		let viewer = ImageViewer(media: media) { [weak presenter] in presenter?.dismiss(animated: true) }
-		let controller = UIHostingController(rootView: viewer.environment(session))
-		controller.view.backgroundColor = .clear
-		controller.modalPresentationStyle = .overFullScreen
-		controller.modalTransitionStyle = .crossDissolve
-		presenter.present(controller, animated: true)
 	}
 
 	var body: some View {
