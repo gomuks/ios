@@ -70,12 +70,15 @@ private struct UserProfileSection: View {
 	@State private var isChoosingTimeZone = false
 
 	private var isSelf: Bool { userID == session.client.userID }
+	private var isBanned: Bool {
+		room?.stateEvent(EventType.member, userID)?.content["membership"]?.string == "ban"
+	}
 
 	var body: some View {
 		Section("Profile") {
 			if let profile {
 				if let bio = profile.bioHTML {
-					RichTextView(text: RichText(html: bio))
+					RichTextView(text: RichText(html: bio)).blurred(isBanned, revealLabel: "Show bio")
 				}
 				if isSelf {
 					Button(profile.bioHTML == nil ? "Add bio" : "Edit bio") { isEditingBio = true }
@@ -131,7 +134,10 @@ private struct UserProfileSection: View {
 				ForEach(PronounSet.common, id: \.self) { Text($0.summary).tag(Optional($0)) }
 			}
 		} else if !profile.pronouns.isEmpty {
-			LabeledContent("Pronouns", value: profile.pronouns.map(\.summary).joined(separator: ", "))
+			LabeledContent("Pronouns") {
+				Text(profile.pronouns.map(\.summary).joined(separator: ", "))
+					.blurred(isBanned, revealLabel: "Show pronouns")
+			}
 		}
 	}
 
