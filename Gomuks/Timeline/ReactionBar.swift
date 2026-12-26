@@ -162,19 +162,16 @@ final class ReactionBarOverlay {
 
 	/// Allows choosing a reaction by moving the finger to it without lifting it after opening the menu.
 	private func handleTouch(_ phase: UITouch.Phase, at location: CGPoint) {
-		switch phase {
-		case .began, .moved, .stationary:
-			let start = touchStart ?? location
-			touchStart = start
-			// The bar can appear under a finger that isn't moving.
-			guard model.highlighted != nil || hypot(location.x - start.x, location.y - start.y) > 10 else {
-				return
-			}
+		let start = touchStart ?? location
+		touchStart = start
+		// The bar can appear under a finger that isn't moving.
+		if model.highlighted != nil || hypot(location.x - start.x, location.y - start.y) > 10 {
 			let choice = choice(at: location)
 			if model.highlighted != choice {
 				model.highlighted = choice
 			}
-		default:
+		}
+		if phase == .ended || phase == .cancelled {
 			if phase == .ended, let choice = model.highlighted {
 				model.select(choice)
 			}
@@ -222,10 +219,11 @@ final class ReactionBarOverlay {
 	}
 }
 
-/// Observes touches without ever recognizing a gesture.
+/// Observes one finger at a time without ever recognizing a gesture.
 private final class TouchObserver: UIGestureRecognizer {
 	/// The location is in the coordinates of the window.
 	private let onChange: (UITouch.Phase, CGPoint) -> Void
+	private weak var activeTouch: UITouch?
 
 	init(onChange: @escaping (UITouch.Phase, CGPoint) -> Void) {
 		self.onChange = onChange
@@ -237,9 +235,12 @@ private final class TouchObserver: UIGestureRecognizer {
 	override func canBePrevented(by recognizer: UIGestureRecognizer) -> Bool { false }
 
 	private func handle(_ touches: Set<UITouch>) {
-		if let touch = touches.first {
-			onChange(touch.phase, touch.location(in: nil))
+		guard let touch = activeTouch ?? touches.first, touches.contains(touch) else {
+			return
 		}
+		let hasEnded = touch.phase == .ended || touch.phase == .cancelled
+		activeTouch = hasEnded ? nil : touch
+		onChange(touch.phase, touch.location(in: nil))
 	}
 
 	override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { handle(touches) }
