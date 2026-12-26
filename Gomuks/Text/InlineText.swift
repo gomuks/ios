@@ -66,28 +66,26 @@ struct InlineText: View {
 	}
 
 	private var text: Text {
-		content.reduce(Text(verbatim: "")) { text, inline in
-			Text("\(text)\(render(inline))")
-		}
-		.font(options.bigEmoji ? .system(size: emojiSize * Self.bigEmojiScale) : font ?? options.font)
+		Text(joining: content.map(render))
+			.font(options.bigEmoji ? .system(size: emojiSize * Self.bigEmojiScale) : font ?? options.font)
 	}
 
 	/// VoiceOver ignores labels inside text, so hidden spoilers have to be replaced instead.
 	private var spokenText: Text {
 		var previousSpoiler: Int?
-		return content.reduce(Text(verbatim: "")) { text, inline in
+		return Text(joining: content.compactMap { inline in
 			guard isHidden(inline.style), let spoiler = inline.style.spoiler else {
 				previousSpoiler = nil
-				return Text("\(text)\(render(inline))")
+				return render(inline)
 			}
 			defer { previousSpoiler = spoiler }
 			guard previousSpoiler != spoiler else {
-				return text
+				return nil
 			}
 			var placeholder = AttributedString("Hidden spoiler")
 			placeholder.link = SpoilerLink.url(spoiler)
-			return Text("\(text)\(Text(placeholder))")
-		}
+			return Text(placeholder)
+		})
 	}
 
 	private func render(_ inline: Inline) -> Text {
@@ -189,6 +187,23 @@ struct InlineText: View {
 				loaded.image.draw(in: CGRect(origin: .zero, size: size))
 			}
 		}
+	}
+}
+
+extension Text {
+	/// SwiftUI resolves nested text recursively, so appending parts one by one would overflow the stack in messages
+	/// with hundreds of parts. Joining halves keeps the nesting shallow.
+	fileprivate init(joining parts: [Text]) {
+		self.init(joining: parts[...])
+	}
+
+	private init(joining parts: ArraySlice<Text>) {
+		guard parts.count > 1 else {
+			self = parts.first ?? Text(verbatim: "")
+			return
+		}
+		let middle = parts.startIndex + parts.count / 2
+		self.init("\(Text(joining: parts[..<middle]))\(Text(joining: parts[middle...]))")
 	}
 }
 
