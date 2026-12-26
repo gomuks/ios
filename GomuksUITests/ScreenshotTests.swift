@@ -781,6 +781,60 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("removed-backend")
 	}
 
+	private func setMessageBubbles(_ isEnabled: Bool) {
+		findSettings().tap()
+		app.staticTexts["Device preferences"].tap()
+		let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Message bubbles'")).firstMatch
+		scroll(to: toggle)
+		if (toggle.value as? String == "1") != isEnabled {
+			toggle.switches.firstMatch.tap()
+		}
+		XCTAssertEqual(toggle.value as? String, isEnabled ? "1" : "0")
+		screenshot("bubbles-\(isEnabled ? "enabled" : "disabled")")
+		app.terminate()
+		app.launch()
+	}
+
+	func testMessageBubbles() throws {
+		let room = app.staticTexts[try XCTUnwrap(environment["GOMUKS_ROOM_NAME"])].firstMatch
+		XCTAssertTrue(room.waitForExistence(timeout: 30))
+		setMessageBubbles(true)
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		let composer = app.textViews["composer"]
+		let message = "Bubble \(Int(Date.now.timeIntervalSince1970))"
+		composer.tap()
+		composer.typeText(message)
+		app.buttons["send"].tap()
+		let sent = timeline.staticTexts[message].firstMatch
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		sleep(3)
+		XCTAssertGreaterThan(sent.frame.minX, timeline.frame.midX)
+		screenshot("bubbles-sent")
+		sent.press(forDuration: 1)
+		XCTAssertTrue(app.buttons["More reactions"].waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("bubbles-menu")
+		app.buttons["Reply"].tap()
+		composer.typeText("Reply to \(message)")
+		app.buttons["send"].tap()
+		XCTAssertTrue(timeline.staticTexts["Reply to \(message)"].firstMatch.waitForExistence(timeout: 10))
+		sleep(3)
+		sent.swipeLeft()
+		XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Replying to'")).firstMatch
+			.waitForExistence(timeout: 5))
+		screenshot("bubbles-swipe-reply")
+
+		app.terminate()
+		app.launch()
+		XCTAssertTrue(room.waitForExistence(timeout: 30))
+		setMessageBubbles(false)
+		try openRoom()
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		XCTAssertLessThan(sent.frame.minX, timeline.frame.midX)
+		screenshot("bubbles-restored")
+	}
+
 	func testSearch() throws {
 		try openRoom()
 		app.buttons["room-header"].firstMatch.tap()
