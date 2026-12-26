@@ -1,6 +1,7 @@
 # gomuks iOS
 A native iOS and iPadOS frontend for [gomuks](https://github.com/gomuks/gomuks). It's a remote frontend like
-gomuks web, which means you need a gomuks backend running somewhere that the device can reach.
+gomuks web, which means you need a gomuks backend running somewhere that the device can reach. Multiple backends can be used
+at the same time.
 
 ## AI warning
 Unlike the backend and web frontend, this is a write-only project. The code should not be read by humans.
@@ -41,7 +42,7 @@ and the following variables:
 * `Gomuks` is the app itself. It's mostly SwiftUI, with a flipped `UICollectionView` for the timeline.
 * `GomuksNotifications` is the notification service extension, which decrypts pushes before they're displayed.
 * `GomuksShare` is the share extension for sending text, links and files from other apps.
-* `GomuksTests` lays out messages at the size and nesting limits. It runs inside the app, but doesn't need a backend.
+* `GomuksTests` lays out messages at the size and nesting limits, and tests switching between backends. It runs inside the app, but doesn't need a backend.
 * `GomuksUITests` walks through the app using a real backend and takes screenshots.
 
 ### UI tests
@@ -57,6 +58,10 @@ export TEST_RUNNER_GOMUKS_SCREENSHOT_DIR=/tmp/screenshots
 xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
   -only-testing:GomuksUITests
 ```
+
+`testMultipleBackends` also needs a second backend in `TEST_RUNNER_GOMUKS_SECOND_SERVER`,
+`TEST_RUNNER_GOMUKS_SECOND_USERNAME` and `TEST_RUNNER_GOMUKS_SECOND_PASSWORD`. It doesn't send any messages. Backends added
+in the app are removed whenever it's launched with the environment variables above.
 
 Debug builds block all commands that change something outside `GOMUKS_WRITE_ROOM` when it's set.
 Some tests expect specific messages to exist in the room. `testMediaLinks` needs a space-separated list of `mxc://` URIs in

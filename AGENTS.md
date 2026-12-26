@@ -53,17 +53,26 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   platform APIs.
 * `Client` owns the connection and wraps every backend command in a method. Views call those methods instead of
   `request` directly.
+* `SessionManager` owns the list of backends and their sessions. Eager backends are connected whenever the app is active,
+  lazy ones only while they're selected. `SessionManager.session(for:)` creates a session without connecting, which is
+  enough for sending single commands from notification actions.
+* `BackendConnection` is a protocol so that backends bundled in the app can be added later as another implementation and
+  another case of `BackendProfile.Location`. Everything specific to HTTP belongs in `RemoteConnection`.
+* All data of a backend must be stored in the locations from `BackendStorage`, and rooms must be identified with
+  `RoomReference` outside of a session, as two backends can be in the same room. `BackendID.original` uses the same
+  locations as versions that only supported one backend.
 * `StateStore` and `RoomStore` are in-memory and main actor isolated. Only the room list is cached on disk, unless
   low bandwidth mode is disabled.
-* `Session` holds everything for the logged in account, including navigation. Sheets are `Panel` values: add a case
+* `Session` holds everything for one backend, including navigation. Sheets are `Panel` values: add a case
   and handle it in `PanelView`. Run failable actions from views with `session.perform`, which shows an alert on errors.
 * `RoomContext` is the UI state of one open room or thread: draft, reply, edit, attachment and scroll requests.
-* Push notifications: `PushManager` registers the device, `AppDelegate` handles notification actions and background
-  pushes, and the `GomuksNotifications` extension decrypts and displays messages. The extension gets the credentials and
-  the encryption key through a shared keychain group, and must stay below the 24 MB memory limit of the system.
+* Push notifications: `PushManager` registers the device to each backend with a separate key, which is also used for
+  finding out which backend a push is from. `AppDelegate` handles notification actions and background pushes, and the
+  `GomuksNotifications` extension decrypts and displays messages. The extension gets the credentials and the
+  encryption key through a shared keychain group, and must stay below the 24 MB memory limit of the system.
 * The `GomuksShare` extension only uses `BackendConnection`, not `Client`. `ShareSuggestions` saves a list of recent
-  rooms for it in the shared keychain group. The few files it needs from the app are listed as membership exceptions of
-  the `Gomuks` folder in the project file.
+  rooms of each backend for it in the shared keychain group. The few files it needs from the app are listed as
+  membership exceptions of the `Gomuks` folder in the project file.
 * Sent messages are shown immediately using placeholders in `RoomStore`, which are replaced by the event from the response
   of the backend. `TimelineItem.id` stays the same, so use it instead of the row ID to identify rows. `MessageFlight`
   animates them from the composer to the timeline.
@@ -96,7 +105,7 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * Use `Animation.keyboard` for anything that changes the height of the composer. It often changes along with the
   keyboard, and the timeline flashes in the wrong position if the animations of the two don't match.
 * `RoomListView` keeps showing old rooms while scrolling or covered by another screen, as updating it causes stutters.
-* Build backend URLs with `BackendConnection.url(_:query:)`. Go drops query parameters with an unencoded `;`, which
+* Build backend URLs with `RemoteConnection.url(_:query:)`. Go drops query parameters with an unencoded `;`, which
   `URLComponents` doesn't escape.
 * The main thread only has 1 MB of stack on devices, but 8 MB in the simulator. `Text` values and views are resolved
   recursively, so nesting them based on message content can crash. `MessageLimitTests` covers this with a limited stack.

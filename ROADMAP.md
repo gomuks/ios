@@ -25,7 +25,8 @@ Features that are missing from the app, roughly in order of importance within ea
 * [ ] Push rule editor.
 * [ ] Creating, editing, reordering and subscribing to sticker and emoji packs.
 * [ ] Editing in the room state explorer.
-* [ ] Multiple backends.
+* [ ] Backends that are bundled in the app. Only remote ones can be added.
+* [ ] Changing the address, username or password of a backend without logging out.
 
 Browser-specific settings like custom CSS, favicons and window titles are left out intentionally.
 
