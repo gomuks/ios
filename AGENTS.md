@@ -81,6 +81,9 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * `CommandInvocation` parses commands the same way as gomuks web, and shares its test data in `Resources/commands`. Commands
   from `Client.store.commands` are executed by the backend, except for the ones in `Session.runLocally`.
 * Preferences use the same keys and defaults as web, except that low bandwidth mode is enabled by default. Don't add one to `Preference` before something uses it.
+* The bubble layout (`messageBubbles`, which web doesn't have) is another arrangement of the same parts in `EventRow`. It's
+  only used in timelines, not in lists like pinned messages. Content that has its own background should use `MessageCard`, so
+  that it isn't drawn twice inside a bubble. `MessageBubbleTests` renders all message types without a backend.
 * Message HTML comes from the backend's `sanitized_html`, and is parsed into `RichText` and rendered natively. Don't
   use web views.
 * Unsupported events must stay visible as hidden events rather than being dropped.

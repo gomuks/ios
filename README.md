@@ -42,7 +42,8 @@ and the following variables:
 * `Gomuks` is the app itself. It's mostly SwiftUI, with a flipped `UICollectionView` for the timeline.
 * `GomuksNotifications` is the notification service extension, which decrypts pushes before they're displayed.
 * `GomuksShare` is the share extension for sending text, links and files from other apps.
-* `GomuksTests` lays out messages at the size and nesting limits, and tests switching between backends. It runs inside the app, but doesn't need a backend.
+* `GomuksTests` lays out messages at the size and nesting limits and in the bubble layout, and tests switching between
+  backends. It runs inside the app, but doesn't need a backend.
 * `GomuksUITests` walks through the app using a real backend and takes screenshots.
 
 ### UI tests
