@@ -4,7 +4,7 @@ import SwiftUI
 /// A single paragraph of formatted text, which may include small images.
 struct InlineText: View {
 	let content: [Inline]
-	var font = Font.body
+	var font: Font?
 
 	@Environment(Session.self) private var session
 	@Environment(\.richTextOptions) private var options
@@ -69,7 +69,7 @@ struct InlineText: View {
 		content.reduce(Text(verbatim: "")) { text, inline in
 			Text("\(text)\(render(inline))")
 		}
-		.font(options.bigEmoji ? .system(size: emojiSize * Self.bigEmojiScale) : font)
+		.font(options.bigEmoji ? .system(size: emojiSize * Self.bigEmojiScale) : font ?? options.font)
 	}
 
 	/// VoiceOver ignores labels inside text, so hidden spoilers have to be replaced instead.

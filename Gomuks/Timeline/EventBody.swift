@@ -93,28 +93,39 @@ private struct RedactedBody: View {
 	let room: RoomStore
 	@Environment(Client.self) private var client
 
-	private var details: String {
-		guard let redaction = event.redactedBy.flatMap(room.event) else {
+	private var description: RichText {
+		let redaction = event.redactedBy.flatMap(room.event)
+		var content: [Inline] = [.text("Message deleted\(source(redaction))", TextStyle())]
+		if let reason = redaction.flatMap({ RedactionReason($0, in: room) }) {
+			var style = TextStyle()
+			style.spoiler = reason.isTrusted ? nil : 0
+			content += [.text(" for ", TextStyle()), .text(reason.text, style)]
+		}
+		return RichText(blocks: [.paragraph(content)])
+	}
+
+	private func source(_ redaction: Event?) -> String {
+		guard let redaction else {
 			let isBanned = room.stateEvent(EventType.member, event.sender)?
 				.content["org.matrix.msc4293.redact_events"]?.bool ?? false
 			return isBanned ? " via ban event" : ""
 		}
-		var output = redaction.sender == event.sender ? "" : " by \(room.displayName(redaction.sender))"
-		if let reason = redaction.content["reason"]?.nonEmptyString, redaction.redactedBy == nil {
-			output += " for \(reason.count > 120 ? reason.prefix(100) + "[…]" : reason)"
-		}
-		return output
+		return redaction.sender == event.sender ? "" : " by \(room.displayName(redaction.sender))"
 	}
 
 	var body: some View {
-		Label("Message deleted\(details)", systemImage: "trash")
-			.font(.subheadline)
-			.foregroundStyle(.secondary)
-			.task(id: event.redactedBy) {
-				if let redactedBy = event.redactedBy {
-					client.requestEvent(redactedBy, in: room)
-				}
+		Label {
+			RichTextView(text: description, roomID: room.roomID, font: .subheadline)
+		} icon: {
+			Image(systemName: "trash")
+		}
+		.font(.subheadline)
+		.foregroundStyle(.secondary)
+		.task(id: event.redactedBy) {
+			if let redactedBy = event.redactedBy {
+				client.requestEvent(redactedBy, in: room)
 			}
+		}
 	}
 }
 

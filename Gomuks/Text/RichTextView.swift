@@ -6,6 +6,7 @@ struct RichTextView: View {
 	let text: RichText
 	var roomID: String?
 	var bigEmoji = false
+	var font = Font.body
 
 	@State private var revealedSpoilers: Set<Int> = []
 	@Environment(Session.self) private var session
@@ -16,7 +17,7 @@ struct RichTextView: View {
 			.environment(\.richTextOptions, RichTextOptions(
 				roomID: roomID, revealedSpoilers: revealedSpoilers,
 				showsImages: session.preferences.bool(.showInlineImages, roomID: roomID),
-				bigEmoji: bigEmoji
+				bigEmoji: bigEmoji, font: font
 			))
 			.environment(\.openURL, OpenURLAction { url in
 				if let spoiler = SpoilerLink.index(url) {
@@ -36,6 +37,7 @@ struct RichTextOptions: Equatable {
 	var revealedSpoilers: Set<Int> = []
 	var showsImages = true
 	var bigEmoji = false
+	var font = Font.body
 }
 
 extension EnvironmentValues {
