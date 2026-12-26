@@ -5,8 +5,13 @@ struct RoomInfoView: View {
 	let room: RoomStore
 	@Environment(Session.self) private var session
 	@State private var isConfirmingLeave = false
+	@State private var isEditing = false
 
 	private var client: Client { session.client }
+
+	private var canEdit: Bool {
+		room.isStateLoaded && RoomDetails.eventTypes.contains { room.canSendState($0, as: client.userID) }
+	}
 
 	var body: some View {
 		let meta = room.meta
@@ -22,7 +27,7 @@ struct RoomInfoView: View {
 				.frame(maxWidth: .infinity)
 			}
 			.listRowBackground(Color.clear)
-			if let topic = room.stateEvent("m.room.topic"), let text = topic.content["topic"]?.nonEmptyString {
+			if let topic = room.stateEvent(EventType.roomTopic), let text = topic.content["topic"]?.nonEmptyString {
 				Section("Topic") {
 					RichTextView(text: RichText(topic.localContent, fallback: text), roomID: room.roomID)
 				}
@@ -63,6 +68,11 @@ struct RoomInfoView: View {
 			}
 			Section("Details") {
 				LabeledContent("Encryption", value: meta.isEncrypted ? "Enabled" : "Not enabled")
+				if room.isStateLoaded {
+					let details = RoomDetails(room)
+					LabeledContent("Who can join", value: RoomEditor.joinRuleName(details.joinRule))
+					LabeledContent("Who can read history", value: RoomEditor.historyVisibilityName(details.historyVisibility))
+				}
 				if let version = room.stateEvent(EventType.create)?.content["room_version"]?.nonEmptyString {
 					LabeledContent("Room version", value: version)
 				}
@@ -99,6 +109,14 @@ struct RoomInfoView: View {
 			}
 		}
 		.navigationTitle(meta.type == "m.space" ? "Space info" : "Room info")
+		.toolbar {
+			if canEdit {
+				ToolbarItem(placement: .topBarLeading) {
+					Button("Edit") { isEditing = true }
+				}
+			}
+		}
+		.sheet(isPresented: $isEditing) { RoomEditor(room: room) }
 		.task { try? await client.loadRoomState(room) }
 	}
 

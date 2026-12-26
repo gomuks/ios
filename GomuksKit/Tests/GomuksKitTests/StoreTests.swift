@@ -243,6 +243,46 @@ struct StoreTests {
 		#expect(room.viaServers(ownUserID: "@me:example.com") == ["example.com", "small.com", "big.com"])
 	}
 
+	@Test func findsChangedRoomDetails() throws {
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "Generated", timestamp: 1)]]])
+		let room = try #require(store.rooms["!a"])
+		func apply(_ state: [(String, JSONValue)]) throws {
+			room.applyFullState(try state.enumerated().map { index, state in
+				try #require(Event(event(index + 1, "", [
+					"type": .string(state.0), "state_key": "", "content": state.1,
+				])))
+			}, includesMembers: false)
+		}
+		try apply([(EventType.create, ["room_version": "6"])])
+		#expect(room.supportedJoinRules == ["public", "invite"])
+		let allow: JSONValue = [["type": "m.room_membership", "room_id": "!space"]]
+		try apply([
+			(EventType.create, ["room_version": "9"]), (EventType.roomTopic, ["topic": "Old"]),
+			(EventType.joinRules, ["join_rule": "restricted", "allow": allow]),
+			(EventType.powerLevels, ["users": ["@me:example.com": 50], "events": ["m.room.avatar": 100]]),
+		])
+		#expect(room.supportedJoinRules == ["public", "restricted", "knock", "invite"])
+		#expect(room.canSendState(EventType.roomName, as: store.userID))
+		#expect(!room.canSendState(EventType.roomAvatar, as: store.userID))
+
+		let original = RoomDetails(room)
+		#expect(original.name.isEmpty)
+		#expect(original.changes(from: original, in: room).isEmpty)
+		var details = original
+		details.topic = " New\n"
+		details.joinRule = "knock"
+		details.setAvatar(uploaded: ["msgtype": "m.image", "url": "mxc://a/b", "info": ["w": 1]])
+		var changes = details.changes(from: original, in: room)
+		#expect(changes.map(\.type) == [EventType.roomTopic, EventType.roomAvatar, EventType.joinRules])
+		#expect(changes.map(\.content) == [
+			["topic": "New"], ["url": "mxc://a/b", "info": ["w": 1]], ["join_rule": "knock", "allow": allow],
+		])
+		let withAvatar = details
+		details.removeAvatar()
+		changes = details.changes(from: withAvatar, in: room)
+		#expect(changes.map(\.content) == [[:]])
+	}
+
 	@Test func describesTypingUsers() throws {
 		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 1)]]])
 		let room = try #require(store.rooms["!a"])

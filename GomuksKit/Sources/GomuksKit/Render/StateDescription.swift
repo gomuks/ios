@@ -21,11 +21,11 @@ public struct StateDescription {
 			(text, avatars) = Self.describeMember(event, target: stateKey, sender: sender)
 		case "m.policy.rule.user", "m.policy.rule.room", "m.policy.rule.server":
 			text = "\(sender) \(Self.describePolicy(event.type, content, previous))"
-		case "m.room.name":
+		case EventType.roomName:
 			text = "\(sender) \(Self.describeChange("room name", old: previous?["name"], new: content["name"]))"
-		case "m.room.topic":
+		case EventType.roomTopic:
 			text = "\(sender) \(Self.describeChange("room topic", old: previous?["topic"], new: content["topic"]))"
-		case "m.room.avatar":
+		case EventType.roomAvatar:
 			let old = previous?["url"]?.nonEmptyString, new = content["url"]?.nonEmptyString
 			avatars = old == new ? [] : [old, new].compactMap(\.self)
 			let change = switch (old, new) {

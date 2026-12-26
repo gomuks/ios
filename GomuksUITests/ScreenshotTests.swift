@@ -403,6 +403,54 @@ final class ScreenshotTests: XCTestCase {
 		XCTAssertTrue(avatar.waitForNonExistence(timeout: 5))
 	}
 
+	func testRoomEditing() throws {
+		try openRoom()
+		app.buttons["room-header"].firstMatch.tap()
+		XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
+		sleep(1)
+		screenshot("room-info-editable")
+		app.buttons["Edit"].tap()
+		let topic = app.textViews["Topic"].exists ? app.textViews["Topic"] : app.textFields["Topic"]
+		XCTAssertTrue(topic.waitForExistence(timeout: 5))
+		screenshot("room-editor")
+		let originalTopic = topic.value as? String ?? ""
+		func save(topic newTopic: String) {
+			topic.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.95)).tap()
+			let current = topic.value as? String ?? ""
+			topic.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count) + newTopic)
+			screenshot("room-editor-changed")
+			app.navigationBars["Edit room"].buttons.element(boundBy: 1).tap()
+			XCTAssertTrue(app.navigationBars["Edit room"].waitForNonExistence(timeout: 20))
+		}
+		let newTopic = "UI test \(Int(Date.now.timeIntervalSince1970))"
+		save(topic: newTopic)
+		XCTAssertTrue(app.staticTexts[newTopic].waitForExistence(timeout: 20))
+		screenshot("room-info-changed")
+		app.buttons["Edit"].tap()
+		XCTAssertTrue(topic.waitForExistence(timeout: 5))
+		save(topic: originalTopic == "No topic" ? "" : originalTopic)
+
+		app.buttons["Edit"].tap()
+		XCTAssertTrue(app.buttons["Edit avatar"].waitForExistence(timeout: 5))
+		sleep(1)
+		app.buttons["Edit avatar"].tap()
+		XCTAssertTrue(app.buttons["Choose photo"].waitForExistence(timeout: 5))
+		screenshot("room-editor-avatar-menu")
+		app.buttons["Choose photo"].tap()
+		let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
+		XCTAssertTrue(photo.waitForExistence(timeout: 20))
+		photo.tap()
+		let saveButton = app.navigationBars["Edit room"].buttons.element(boundBy: 1)
+		let isUploaded = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: saveButton)
+		wait(for: [isUploaded], timeout: 60)
+		screenshot("room-editor-avatar")
+		app.navigationBars["Edit room"].buttons.element(boundBy: 0).tap()
+		sleep(1)
+		screenshot("room-editor-discard")
+		app.buttons["Discard changes"].firstMatch.tap()
+		XCTAssertTrue(app.navigationBars["Edit room"].waitForNonExistence(timeout: 5))
+	}
+
 	func testInfo() throws {
 		try openRoom()
 		app.buttons["room-header"].firstMatch.tap()

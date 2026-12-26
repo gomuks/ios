@@ -41,13 +41,13 @@ public struct InvitedRoom: Sendable, Identifiable {
 		invitedBy = ownMember?["sender"]?.string
 		inviterProfile = invitedBy.flatMap { members[$0]?["content"] }.map(MemberProfile.init)
 		isDirect = ownMember?["content"]?["is_direct"]?.bool ?? false
-		topic = state["m.room.topic"]?["topic"]?.nonEmptyString
+		topic = state[EventType.roomTopic]?["topic"]?.nonEmptyString
 		canonicalAlias = state["m.room.canonical_alias"]?["alias"]?.nonEmptyString
 		encryption = state["m.room.encryption"]?["algorithm"]?.nonEmptyString
 		roomVersion = state[EventType.create]?["room_version"]?.nonEmptyString
 		joinRule = state["m.room.join_rules"]?["join_rule"]?.nonEmptyString
-		let explicitName = state["m.room.name"]?["name"]?.nonEmptyString
-		let explicitAvatar = state["m.room.avatar"]?["url"]?.nonEmptyString
+		let explicitName = state[EventType.roomName]?["name"]?.nonEmptyString
+		let explicitAvatar = state[EventType.roomAvatar]?["url"]?.nonEmptyString
 		if let invitedBy, isDirect, joinRule == "invite",
 			explicitName == nil, explicitAvatar == nil, topic == nil, canonicalAlias == nil {
 			dmUserID = invitedBy

@@ -40,7 +40,8 @@ final class Attachment {
 		state = .ready(content)
 	}
 
-	func upload(with connection: BackendConnection, encrypt: Bool) {
+	/// Photos can contain their location, so `reencodeJPEG` should be used for removing the metadata from public images.
+	func upload(with connection: BackendConnection, encrypt: Bool, reencodeJPEG: Bool = false) {
 		guard let file else {
 			return
 		}
@@ -49,7 +50,7 @@ final class Attachment {
 		if isVoice {
 			query["voice_message"] = "true"
 			query["encode_to"] = "audio/ogg; codecs=opus"
-		} else if Self.nonPortableImages.contains(where: type.conforms) {
+		} else if Self.nonPortableImages.contains(where: type.conforms) || (reencodeJPEG && type.conforms(to: .jpeg)) {
 			query["encode_to"] = "image/jpeg"
 			query["quality"] = "80"
 			query["filename"] = file.deletingPathExtension().lastPathComponent + ".jpg"

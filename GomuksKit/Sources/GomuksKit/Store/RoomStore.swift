@@ -54,7 +54,7 @@ public final class RoomStore: Identifiable {
 	@ObservationIgnored private var memberCache: [RoomMember]?
 	@ObservationIgnored private var viaServerCache: [String]?
 	@ObservationIgnored private var nextRevision = 1
-	@ObservationIgnored var isStateLoaded = false
+	public internal(set) var isStateLoaded = false
 	@ObservationIgnored var stateLoadTask: Task<Void, any Error>?
 	@ObservationIgnored var requestedMembers: Set<String> = []
 	@ObservationIgnored var requestedEvents: Set<String> = []

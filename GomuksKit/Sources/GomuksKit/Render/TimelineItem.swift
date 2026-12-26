@@ -25,7 +25,7 @@ public enum BodyKind: Sendable, Hashable {
 		}
 		if let stateKey = event.stateKey {
 			switch event.type {
-			case "m.room.name", "m.room.topic", "m.room.avatar", EventType.pinnedEvents:
+			case EventType.roomName, EventType.roomTopic, EventType.roomAvatar, EventType.pinnedEvents:
 				return stateKey.isEmpty && !isRedacted ? .state : .hidden
 			case "m.room.server_acl", EventType.powerLevels, "m.room.tombstone":
 				return stateKey.isEmpty ? .state : .hidden
