@@ -552,9 +552,7 @@ struct TimelineView: UIViewRepresentable {
 			let frame = container.convert(cell.bounds, from: cell)
 				.inset(by: UIEdgeInsets(top: -1, left: 4, bottom: -1, right: 4))
 			// Parts of long messages that are outside the screen haven't been drawn.
-			let visible = frame.intersection(
-				container.bounds.inset(by: UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0))
-			)
+			let visible = frame.intersection(container.bounds)
 			let rect = visible.isEmpty ? frame : visible
 			let image = UIGraphicsImageRenderer(bounds: rect).image { _ in
 				container.drawHierarchy(in: container.bounds, afterScreenUpdates: false)
