@@ -89,11 +89,6 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * System context menus can't contain custom views, so `ReactionBarOverlay` places the reactions above the menu in the
   window. The menu preview includes empty space for it, and the bar finds its position by looking for the scaled copy of
   the preview that the system displays. Run `testReactionBar` and check the screenshots on new iOS versions.
-* The system places context menus above previews whose center is in the lower half of the window. `moveMenuBelow` moves
-  the target of the preview up right before the layout to always get the menu below the message, and `MenuPreview`
-  animates the system's views from the original position. The target has to be where the preview ends up, which depends on
-  the estimated height of the menu, as otherwise the system adds a second animation that makes the movement uneven. Check
-  a screen recording after changing it.
 * Expanding a `<details>` block resizes the timeline instantly and `TimelineResize` animates the other messages to their
   new places. Animating the actual layout would move the top of the message, as SwiftUI and UIKit aren't exactly in sync.
 * Some modifiers are too slow for list and timeline rows: dialogs and alerts have to be attached to the list instead, and

@@ -597,7 +597,6 @@ final class ScreenshotTests: XCTestCase {
 			XCTAssertTrue(more.waitForExistence(timeout: 5))
 			sleep(1)
 			screenshot("reaction-bar-\(name)")
-			XCTAssertGreaterThan(app.buttons["Reply"].frame.minY, more.frame.maxY)
 			XCTAssertTrue(more.isHittable)
 			if name == "top" {
 				more.tap()
