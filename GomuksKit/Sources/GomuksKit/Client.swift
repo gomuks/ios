@@ -1074,10 +1074,26 @@ public final class Client {
 		if let info = try? await trackDevices(userID), !info.devices.isEmpty {
 			initialState = [["type": "m.room.encryption", "content": ["algorithm": "m.megolm.v1.aes-sha2"]]]
 		}
-		let response = try await request("create_room", [
+		return try await createRoom([
 			"is_direct": true, "preset": "trusted_private_chat", "invite": [.string(userID)],
 			"initial_state": initialState,
 		])
+	}
+
+	public func createRoom(_ draft: RoomDraft) async throws -> String {
+		try await createRoom(draft.request(derivedRoomID: calculateRoomID(draft)))
+	}
+
+	/// Returns nil if the room ID can't be known before creating the room.
+	public func calculateRoomID(_ draft: RoomDraft) async throws -> String? {
+		guard let parameters = try draft.roomIDCalculation() else {
+			return nil
+		}
+		return try await request("calculate_room_id", parameters).string
+	}
+
+	private func createRoom(_ parameters: JSONValue) async throws -> String {
+		let response = try await request("create_room", parameters)
 		guard let roomID = response["room_id"]?.string else {
 			throw BackendError.invalidResponse
 		}
@@ -1114,6 +1130,7 @@ enum DebugWriteGuard {
 	private static let allowedRoom = ProcessInfo.processInfo.environment["GOMUKS_WRITE_ROOM"]
 	private static let readOnlyCommands: Set<String> = [
 		"paginate", "paginate_manual", "resolve_alias", "track_user_devices", "search_local", "search_server",
+		"calculate_room_id",
 	]
 
 	static func check(_ command: String, _ data: JSONValue) throws {

@@ -11,11 +11,15 @@ public struct PowerLevels: Sendable {
 	public init(content: JSONValue?, createEvent: Event?) {
 		self.content = content ?? .object([:])
 		let version = createEvent?.content["room_version"]?.string ?? ""
-		if let createEvent, !Self.versionsWithoutCreatorPower.contains(version) {
+		if let createEvent, Self.creatorsHaveInfinitePower(inVersion: version) {
 			creators = Set(createEvent.content["additional_creators"]?.stringArray ?? []).union([createEvent.sender])
 		} else {
 			creators = []
 		}
+	}
+
+	static func creatorsHaveInfinitePower(inVersion version: String) -> Bool {
+		!versionsWithoutCreatorPower.contains(version)
 	}
 
 	public func isCreator(_ userID: String) -> Bool {

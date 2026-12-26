@@ -4,8 +4,7 @@ Features that are missing from the app, roughly in order of importance within ea
 ## Missing compared to gomuks web
 
 ### Rooms and spaces
-* [ ] Creating rooms and spaces. Only DMs can be created.
-* [ ] Upgrading rooms (`/upgraderoom`), which depends on creating rooms.
+* [ ] Upgrading rooms (`/upgraderoom`).
 * [ ] Browsing all rooms in a space, joining them, and adding or removing rooms.
 
 ### Composer

@@ -5,6 +5,7 @@ import SwiftUI
 /// Screens that are presented on top of the main navigation.
 enum Panel: Hashable, Identifiable {
 	case settings
+	case createRoom
 	case room(String)
 	case members(String)
 	case pinnedMessages(String)

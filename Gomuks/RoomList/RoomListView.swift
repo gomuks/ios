@@ -2,7 +2,7 @@ import GomuksKit
 import SwiftUI
 
 struct RoomListView: View {
-	let showsSettingsButton: Bool
+	let isCompact: Bool
 	let filter: RoomFilter
 	@Environment(Session.self) private var session
 	@State private var query = ""
@@ -75,10 +75,15 @@ struct RoomListView: View {
 			ToolbarItem(placement: .primaryAction) {
 				Button("Notifications", systemImage: "bell") { session.panel = .notifications(nil) }
 			}
-			if showsSettingsButton {
+			if isCompact {
 				ToolbarItem(placement: .primaryAction) { SettingsButton() }
 			}
 			DefaultToolbarItem(kind: .search, placement: .bottomBar)
+			// The search field is at the top on iPad, so the button needs to be pushed to the edge.
+			ToolbarSpacer(isCompact ? .fixed : .flexible, placement: .bottomBar)
+			ToolbarItem(placement: .bottomBar) {
+				Button("Create room", systemImage: "plus") { session.panel = .createRoom }
+			}
 		}
 	}
 

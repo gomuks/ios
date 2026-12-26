@@ -9,6 +9,14 @@ struct PanelView: View {
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
+		if root == .createRoom {
+			CreateRoomView()
+		} else {
+			navigation
+		}
+	}
+
+	private var navigation: some View {
 		NavigationStack(path: $path) {
 			destination(root)
 				.navigationDestination(for: Panel.self) { destination($0) }
@@ -37,6 +45,8 @@ struct PanelView: View {
 		switch panel {
 		case .settings:
 			SettingsView()
+		case .createRoom:
+			CreateRoomView()
 		case .room(let roomID):
 			withRoom(roomID) { RoomInfoView(room: $0) }
 		case .members(let roomID):

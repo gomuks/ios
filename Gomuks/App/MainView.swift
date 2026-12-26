@@ -32,7 +32,7 @@ struct MainView: View {
 		NavigationSplitView(preferredCompactColumn: $compactColumn) {
 			SpaceList()
 		} content: {
-			RoomListView(showsSettingsButton: horizontalSizeClass == .compact, filter: session.filter ?? .all)
+			RoomListView(isCompact: horizontalSizeClass == .compact, filter: session.filter ?? .all)
 		} detail: {
 			// A stack is needed for the toolbar to be updated correctly when switching rooms.
 			NavigationStack {

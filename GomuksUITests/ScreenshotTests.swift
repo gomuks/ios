@@ -662,6 +662,55 @@ final class ScreenshotTests: XCTestCase {
 		XCTAssertTrue(app.navigationBars["Edit room"].waitForNonExistence(timeout: 5))
 	}
 
+	/// The room isn't actually created, as `GOMUKS_WRITE_ROOM` blocks it.
+	func testRoomCreation() throws {
+		try XCTSkipUnless(environment["GOMUKS_WRITE_ROOM"] != nil, "Creating rooms isn't blocked")
+		XCTAssertTrue(app.buttons["Create room"].waitForExistence(timeout: 30))
+		sleep(2)
+		screenshot("create-room-button")
+		app.buttons["Create room"].tap()
+		XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("create-room")
+		app.buttons["Space"].tap()
+		XCTAssertTrue(app.navigationBars["Create space"].waitForExistence(timeout: 5))
+		app.buttons["Direct chat"].tap()
+		app.textFields["User ID"].tap()
+		app.textFields["User ID"].typeText("@user:example.com")
+		screenshot("create-room-direct")
+		app.swipeUp()
+		app.buttons["Advanced options"].tap()
+		let timestamp = app.textFields["Creation timestamp"]
+		XCTAssertTrue(timestamp.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("create-room-advanced")
+		timestamp.tap()
+		timestamp.typeText("1234567890123")
+		XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '!'")).firstMatch
+			.waitForExistence(timeout: 10))
+		app.collectionViews.element(boundBy: app.collectionViews.count - 1).swipeUp()
+		sleep(1)
+		let creationContent = app.textFields["Creation content"]
+		creationContent.tap()
+		creationContent.typeText("\"")
+		XCTAssertTrue(app.staticTexts["Not a valid JSON object"].waitForExistence(timeout: 5))
+		screenshot("create-room-invalid")
+		creationContent.typeText(XCUIKeyboardKey.delete.rawValue)
+		app.swipeUp()
+		app.buttons["Add initial state event"].tap()
+		sleep(1)
+		screenshot("create-room-state")
+		app.navigationBars["Advanced options"].buttons.firstMatch.tap()
+		app.buttons["Create"].tap()
+		XCTAssertTrue(app.alerts["Something went wrong"].waitForExistence(timeout: 10))
+		screenshot("create-room-error")
+		app.alerts.buttons.firstMatch.tap()
+		app.navigationBars["Create room"].buttons.firstMatch.tap()
+		XCTAssertTrue(app.buttons["Discard"].waitForExistence(timeout: 5))
+		app.buttons["Discard"].tap()
+		XCTAssertTrue(app.navigationBars["Create room"].waitForNonExistence(timeout: 5))
+	}
+
 	func testInfo() throws {
 		try openRoom()
 		app.buttons["room-header"].firstMatch.tap()
