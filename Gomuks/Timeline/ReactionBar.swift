@@ -117,35 +117,33 @@ final class ReactionBarOverlay {
 		host.view.removeFromSuperview()
 	}
 
-	/// Shows the bar in the empty space at the top of the preview, which has been created by the given view.
-	func show(abovePreviewOf size: CGSize, from source: UIView) async {
-		guard let view = host.view else {
-			return
-		}
-		var displayed = previewFrame(size, from: source)
-		// The menu is laid out slightly after it starts opening.
-		for _ in 0..<20 where displayed == nil && !isHidden {
-			try? await Task.sleep(for: .milliseconds(10))
-			displayed = previewFrame(size, from: source)
-		}
-		guard !isHidden else {
+	/// Shows the bar in the empty space at the top of the preview, and moves it along with the preview.
+	func show(above preview: MenuPreview) {
+		guard let view = host.view, !isHidden else {
 			return
 		}
 		let safeArea = window.bounds.inset(by: window.safeAreaInsets).insetBy(dx: 8, dy: 0)
-		let origin = displayed?.origin ?? safeArea.origin
+		let previewFrame = preview.displayedViews.first.map { $0.convert($0.bounds, to: window) }
+		let origin = previewFrame?.origin ?? safeArea.origin
 		let width = min(ReactionBar.maxWidth, safeArea.width)
-		// The top of long messages can be outside the screen.
-		view.frame = CGRect(
-			x: max(min(origin.x, safeArea.maxX - width), safeArea.minX), y: max(origin.y, safeArea.minY),
-			width: width, height: ReactionBar.height
-		)
-		window.addSubview(view)
-		view.alpha = 0
-		view.transform = Self.hiddenTransform
-		UIView.animate(springDuration: 0.35, bounce: 0.25, options: .allowUserInteraction) {
+		UIView.performWithoutAnimation {
+			// The top of long messages can be outside the screen.
+			view.frame = CGRect(
+				x: max(min(origin.x, safeArea.maxX - width), safeArea.minX), y: max(origin.y, safeArea.minY),
+				width: width, height: ReactionBar.height
+			)
+			window.addSubview(view)
+			view.layoutIfNeeded()
+			view.alpha = 0
+			view.transform = Self.hiddenTransform
+		}
+		UIView.animate(
+			springDuration: 0.35, bounce: 0.25, options: [.allowUserInteraction, .overrideInheritedDuration]
+		) {
 			view.alpha = 1
 			view.transform = .identity
 		}
+		MenuPreview.slide(view, from: previewFrame.map { preview.originalCenter - $0.midY } ?? 0)
 	}
 
 	func hide() {
@@ -193,25 +191,6 @@ final class ReactionBarOverlay {
 		let index = Int((point.x - content.minX) / content.width * Double(model.choices.count))
 		let isMirrored = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
 		return model.choices[isMirrored ? model.choices.count - 1 - index : index]
-	}
-
-	/// The system displays a scaled copy of the preview, which can only be recognized by its shape.
-	private func previewFrame(_ size: CGSize, from source: UIView) -> CGRect? {
-		// The first subview contains the app itself. There are also invisible copies of the preview, which are
-		// either directly in the window or outside the screen.
-		var queue = window.subviews.dropFirst().reversed()
-			.filter { !source.isDescendant(of: $0) }
-			.flatMap(\.subviews)
-		while !queue.isEmpty {
-			let view = queue.removeFirst()
-			let frame = view.convert(view.bounds, to: window)
-			let scale = frame.width / size.width
-			if (0.5...1.1).contains(scale), abs(frame.height - size.height * scale) < 1, frame.intersects(window.bounds) {
-				return frame
-			}
-			queue += view.subviews
-		}
-		return nil
 	}
 
 	private static var hiddenTransform: CGAffineTransform {
