@@ -705,6 +705,82 @@ final class ScreenshotTests: XCTestCase {
 		XCTAssertTrue(room.waitForExistence(timeout: 30))
 	}
 
+	/// The settings button is in the sidebar on iPad, which is hidden by default.
+	private func findSettings() -> XCUIElement {
+		let settings = app.buttons["settings"].firstMatch
+		if !settings.waitForExistence(timeout: 2) {
+			app.navigationBars.buttons.firstMatch.tap()
+			XCTAssertTrue(settings.waitForExistence(timeout: 5))
+		}
+		return settings
+	}
+
+	/// Needs another backend in `GOMUKS_SECOND_SERVER`, `GOMUKS_SECOND_USERNAME` and `GOMUKS_SECOND_PASSWORD`.
+	func testMultipleBackends() throws {
+		let server = environment["GOMUKS_SECOND_SERVER"]
+		try XCTSkipUnless(server != nil, "No second backend configured")
+		let room = app.staticTexts[try XCTUnwrap(environment["GOMUKS_ROOM_NAME"])].firstMatch
+		XCTAssertTrue(room.waitForExistence(timeout: 30))
+		findSettings().tap()
+		app.buttons["Add backend"].firstMatch.tap()
+		let password = app.secureTextFields.firstMatch
+		XCTAssertTrue(password.waitForExistence(timeout: 5))
+		for (index, text) in [server, environment["GOMUKS_SECOND_USERNAME"]].enumerated() {
+			let field = app.textFields.element(boundBy: index)
+			field.tap()
+			field.typeText(try XCTUnwrap(text))
+		}
+		password.tap()
+		password.typeText(try XCTUnwrap(environment["GOMUKS_SECOND_PASSWORD"]))
+		app.switches["Stay connected"].switches.firstMatch.tap()
+		screenshot("add-backend")
+		app.buttons["Log in"].firstMatch.tap()
+		XCTAssertTrue(password.waitForNonExistence(timeout: 30))
+		XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout: 30))
+		XCTAssertFalse(room.exists)
+		for source in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
+			let dismissPasswordPrompt = source.buttons["Not Now"].firstMatch
+			if dismissPasswordPrompt.waitForExistence(timeout: 3) {
+				dismissPasswordPrompt.tap()
+				break
+			}
+		}
+		sleep(2)
+		screenshot("second-backend")
+
+		findSettings().tap()
+		let details = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Settings for'"))
+		XCTAssertTrue(details.element(boundBy: 1).waitForExistence(timeout: 5))
+		XCTAssertEqual(details.count, 2)
+		sleep(1)
+		screenshot("backend-list")
+		details.element(boundBy: 1).tap()
+		let isEager = app.switches["Stay connected"]
+		XCTAssertTrue(isEager.waitForExistence(timeout: 5))
+		XCTAssertEqual(isEager.value as? String, "0")
+		sleep(1)
+		screenshot("backend-settings")
+		app.navigationBars.buttons.firstMatch.tap()
+		app.buttons["Close"].firstMatch.tap()
+		sleep(1)
+
+		findSettings().press(forDuration: 1)
+		sleep(1)
+		screenshot("backend-menu")
+		app.buttons.matching(NSPredicate(format: "label CONTAINS '@' AND label CONTAINS ':'")).firstMatch.tap()
+		XCTAssertTrue(room.waitForExistence(timeout: 10))
+		sleep(2)
+		screenshot("first-backend")
+
+		findSettings().tap()
+		details.element(boundBy: 1).tap()
+		app.buttons["Log out of gomuks backend"].firstMatch.tap()
+		app.buttons["Log out of backend"].firstMatch.tap()
+		XCTAssertTrue(details.element(boundBy: 1).waitForNonExistence(timeout: 10))
+		XCTAssertTrue(details.firstMatch.exists)
+		screenshot("removed-backend")
+	}
+
 	func testSearch() throws {
 		try openRoom()
 		app.buttons["room-header"].firstMatch.tap()
