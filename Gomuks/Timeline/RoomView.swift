@@ -38,12 +38,15 @@ struct RoomView: View {
 		GeometryReader { geometry in
 			let events = room.detached == nil ? room.timeline + room.placeholders : room.visibleTimeline
 			let items = TimelineBuilder(room: room, preferences: client.preferences).build(events)
-			let hiddenEvents = events.firstIndex { $0.rowID == items.first?.event.rowID } ?? events.count
+			let hiddenEvents = events.firstIndex {
+				$0.rowID == items.first?.event.rowID || $0.rowID == context.continuedFrom
+			} ?? events.count
 			TimelineView(
 				items: items, context: context, insets: geometry.safeAreaInsets,
 				isLoading: room.detached?.hasOlder ?? room.hasMoreHistory, isLive: room.detached == nil,
-				isPaused: hiddenEvents >= context.hiddenEventLimit, onReachStart: loadOlder, onReachEnd: loadNewer,
-				onContinue: { context.continueLoading(past: hiddenEvents) }
+				isPaused: hiddenEvents >= RoomContext.hiddenEventLimit,
+				onReachStart: loadOlder, onReachEnd: loadNewer,
+				onContinue: { context.continuedFrom = events.first?.rowID }
 			)
 			.ignoresSafeArea()
 			.overlay(alignment: .top) { HeaderFade(height: geometry.safeAreaInsets.top) }
