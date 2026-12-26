@@ -32,6 +32,10 @@ extension Color {
 		Color(light: 0x9f0850, dark: 0xfe84a2),
 	]
 
+	static func change(_ change: TextChange) -> Color {
+		(change == .inserted ? Color.green : .red).opacity(0.25)
+	}
+
 	static func sender(_ userID: String) -> Color {
 		senderColors[MatrixID.colorIndex(userID) % senderColors.count]
 	}

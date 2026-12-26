@@ -55,11 +55,11 @@ public struct Event: Sendable, Identifiable {
 	public let transactionID: String?
 	public let redactedBy: String?
 	public let relatesTo: String?
-	public let relationType: String?
+	public internal(set) var relationType: String?
 	public let decryptionError: String?
 	public let sendError: String?
-	public let reactions: [String: Int]
-	public let ownReactions: [String: [String]]
+	public internal(set) var reactions: [String: Int]
+	public internal(set) var ownReactions: [String: [String]]
 	public let lastEditRowID: EventRowID?
 	public let unreadType: UnreadType
 

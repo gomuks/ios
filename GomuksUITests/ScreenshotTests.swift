@@ -261,6 +261,43 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("edit-attachment-removed")
 	}
 
+	func testEditHistory() throws {
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		let composer = app.descendants(matching: .any)["composer"].firstMatch
+		let title = "History test \(Int(Date.now.timeIntervalSince1970))"
+		composer.tap()
+		composer.typeText("\(title)\n\nThis mesage has some *formatted* text in it\n\n* first item\n* second item")
+		app.buttons["send"].tap()
+		let sent = timeline.staticTexts[title].firstMatch
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		sleep(3)
+
+		func delete(_ count: Int) -> String {
+			String(repeating: XCUIKeyboardKey.delete.rawValue, count: count)
+		}
+		for change in [delete(4) + "entry\n* third", delete(8) + "\n\n```\nlet code = 1\n```"] {
+			sent.press(forDuration: 1)
+			XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+			app.buttons["Edit"].tap()
+			XCTAssertTrue(app.staticTexts["Editing message"].waitForExistence(timeout: 5))
+			composer.typeText(change)
+			app.buttons["send"].tap()
+			sleep(3)
+		}
+
+		let editedAt = timeline.buttons.matching(NSPredicate(format: "label BEGINSWITH 'edited at'"))
+		editedAt.allElementsBoundByIndex.max { $0.frame.maxY < $1.frame.maxY }?.tap()
+		XCTAssertTrue(app.navigationBars["Edit history"].waitForExistence(timeout: 5))
+		let revisions = app.staticTexts.matching(identifier: title)
+		XCTAssertTrue(revisions.element(boundBy: 2).waitForExistence(timeout: 10))
+		sleep(1)
+		screenshot("edit-history")
+		app.navigationBars["Edit history"].descendants(matching: .any)["Show changes"].firstMatch.tap()
+		sleep(1)
+		screenshot("edit-history-without-changes")
+	}
+
 	func testSendAnimation() throws {
 		try openRoom()
 		let timeline = app.collectionViews["timeline"]

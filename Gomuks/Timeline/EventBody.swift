@@ -4,22 +4,23 @@ import SwiftUI
 struct EventBody: View {
 	let item: TimelineItem
 	let room: RoomStore
+	var changes: RichText?
 
 	private var event: Event { item.event }
 
 	var body: some View {
 		switch item.kind {
 		case .text:
-			TextBody(event: event, room: room).flightAnchor(.text, for: event)
+			TextBody(event: event, room: room, changes: changes).flightAnchor(.text, for: event)
 		case .media:
 			if let media = MediaContent(event.content, isSticker: event.type == EventType.sticker) {
 				MediaMessageView(media: media, roomID: room.roomID).flightAnchor(.media, for: event)
 				if MediaContent.hasCaption(event.content) {
-					TextBody(event: event, room: room).flightAnchor(.text, for: event)
+					TextBody(event: event, room: room, changes: changes).flightAnchor(.text, for: event)
 				}
 			}
 		case .gallery:
-			GalleryView(event: event, room: room)
+			GalleryView(event: event, room: room, changes: changes)
 		case .location:
 			LocationView(event: event)
 		case .poll:
@@ -65,10 +66,11 @@ private enum RichTextCache {
 struct TextBody: View {
 	let event: Event
 	let room: RoomStore
+	var changes: RichText?
 
 	var body: some View {
 		let content = RichTextView(
-			text: RichTextCache.text(event), roomID: room.roomID,
+			text: changes ?? RichTextCache.text(event), roomID: room.roomID,
 			bigEmoji: event.localContent?.bigEmoji ?? false
 		)
 		switch event.messageType {

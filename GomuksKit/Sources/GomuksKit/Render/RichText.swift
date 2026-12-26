@@ -1,5 +1,11 @@
 import Foundation
 
+/// How a part of a message differs from the previous revision.
+public enum TextChange: Hashable, Sendable {
+	case inserted
+	case removed
+}
+
 public struct TextStyle: Hashable, Sendable {
 	public struct Traits: OptionSet, Hashable, Sendable {
 		public let rawValue: Int
@@ -25,6 +31,7 @@ public struct TextStyle: Hashable, Sendable {
 	public var isPill = false
 	/// Identifies which spoiler in the message the text belongs to.
 	public var spoiler: Int?
+	public var change: TextChange?
 
 	public init() {}
 }
@@ -63,6 +70,7 @@ public struct CodeToken: Hashable, Sendable {
 	public let text: String
 	/// The short Chroma class name, for example `kd` for keyword declarations.
 	public let kind: String?
+	public var change: TextChange?
 }
 
 public struct ListItem: Hashable, Sendable {
@@ -89,6 +97,7 @@ public indirect enum RichBlock: Hashable, Sendable {
 	case details(index: Int, summary: [Inline], content: [RichBlock])
 	case math(String)
 	case image(InlineImage)
+	case changed(TextChange, RichBlock)
 }
 
 /// A message body converted into blocks that map directly to native views.

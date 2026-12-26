@@ -35,10 +35,15 @@ struct EditHistoryView: View {
 	let context: RoomContext
 	let event: Event
 	@Environment(Session.self) private var session
-	@State private var revisions: [Event]?
+	@State private var revisions: [EventRevision]?
+	@State private var showsChanges = true
 
 	var body: some View {
-		List(revisions ?? []) { StandaloneEvent(event: $0, context: context) }
+		List(revisions ?? []) { revision in
+			StandaloneEvent(
+				event: revision.event, context: context, changes: showsChanges ? revision.changes : nil
+			)
+		}
 			.listStyle(.plain)
 			.overlay {
 				if revisions == nil {
@@ -46,6 +51,11 @@ struct EditHistoryView: View {
 				}
 			}
 			.navigationTitle("Edit history")
+			.toolbar {
+				ToolbarItem(placement: .topBarLeading) {
+					Toggle("Show changes", systemImage: "plus.forwardslash.minus", isOn: $showsChanges)
+				}
+			}
 			.task {
 				do {
 					revisions = try await session.client.getEditHistory(event, in: context.room)

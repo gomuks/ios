@@ -34,6 +34,10 @@ struct InlineText: View {
 		}
 	}
 
+	private var hasChanges: Bool {
+		content.contains { $0.style.change != nil }
+	}
+
 	var body: some View {
 		Group {
 			// Observing the text layout is slow, so it can't be done for all messages.
@@ -53,7 +57,7 @@ struct InlineText: View {
 
 	@ViewBuilder
 	private var decoratedText: some View {
-		if hasPills || hasHiddenSpoilers {
+		if hasPills || hasHiddenSpoilers || hasChanges {
 			text.textRenderer(DecoratedTextRenderer())
 				.accessibilityRepresentation { spokenText }
 		} else {
@@ -87,6 +91,11 @@ struct InlineText: View {
 	}
 
 	private func render(_ inline: Inline) -> Text {
+		let text = renderContent(inline)
+		return inline.style.change.map { text.customAttribute(ChangeAttribute(change: $0)) } ?? text
+	}
+
+	private func renderContent(_ inline: Inline) -> Text {
 		switch inline {
 		case .text(let content, let style):
 			return render(content, style)
@@ -132,7 +141,7 @@ struct InlineText: View {
 		if style.traits.contains(.underline) {
 			string.underlineStyle = .single
 		}
-		if style.traits.contains(.strikethrough) {
+		if style.traits.contains(.strikethrough) || style.change == .removed {
 			string.strikethroughStyle = .single
 		}
 		if style.traits.contains(.superscript) || style.traits.contains(.subscript) {
@@ -190,6 +199,10 @@ private struct PillAttribute: TextAttribute {
 }
 
 private struct SpoilerAttribute: TextAttribute {}
+
+private struct ChangeAttribute: TextAttribute {
+	let change: TextChange
+}
 
 private struct SpoilerOverlay: View {
 	let layouts: Text.LayoutKey.Value
@@ -252,14 +265,35 @@ extension Text.Layout.Line {
 		}
 		return pills
 	}
+
+	fileprivate var changes: [(change: TextChange, bounds: CGRect)] {
+		var changes: [(change: TextChange, bounds: CGRect)] = []
+		var previous: TextChange?
+		for run in self {
+			let change = run[SpoilerAttribute.self] == nil ? run[ChangeAttribute.self]?.change : nil
+			if let change {
+				let bounds = run.typographicBounds.rect
+				if change == previous, let last = changes.popLast() {
+					changes.append((change, last.bounds.union(bounds)))
+				} else {
+					changes.append((change, bounds))
+				}
+			}
+			previous = change
+		}
+		return changes
+	}
 }
 
-/// Draws backgrounds for mentions and leaves out hidden spoilers.
+/// Draws backgrounds for mentions and changes, and leaves out hidden spoilers.
 private struct DecoratedTextRenderer: TextRenderer {
 	var displayPadding: EdgeInsets { EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4) }
 
 	func draw(layout: Text.Layout, in context: inout GraphicsContext) {
 		for line in layout {
+			for (change, bounds) in line.changes {
+				context.fill(Path(roundedRect: bounds, cornerRadius: 3), with: .color(.change(change)))
+			}
 			for (pill, bounds) in line.pills {
 				context.fill(
 					Path(roundedRect: bounds.insetBy(dx: -1.5, dy: 0), cornerRadius: bounds.height / 2),

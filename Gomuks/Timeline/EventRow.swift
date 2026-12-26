@@ -6,6 +6,8 @@ struct EventRow: View {
 	let context: RoomContext
 	var showsReceipts = true
 	var swipe: ReplySwipe?
+	/// Shown instead of the text of the message in the edit history.
+	var changes: RichText?
 
 	@Environment(Session.self) private var session
 
@@ -117,7 +119,7 @@ struct EventRow: View {
 			if let replyID, !isSmallReply {
 				ReplyPreview(eventID: replyID, context: context)
 			}
-			EventBody(item: item, room: room)
+			EventBody(item: item, room: room, changes: changes)
 				.environment(\.expandedDetails, context.expandedDetails(in: item.id))
 			if !item.isRedacted {
 				MessageButtonList(event: event, context: context)

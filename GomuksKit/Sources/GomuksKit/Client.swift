@@ -564,17 +564,9 @@ public final class Client {
 		return (events.map(\.eventID), response["next_batch"]?.nonEmptyString)
 	}
 
-	public func getEditHistory(_ event: Event, in room: RoomStore) async throws -> [Event] {
+	public func getEditHistory(_ event: Event, in room: RoomStore) async throws -> [EventRevision] {
 		let edits = try await relatedEvents(to: event, in: room, relation: "m.replace")
-		guard var original = Event(event.raw) else {
-			return edits
-		}
-		original.originalContent = nil
-		return [original] + edits.map { edit in
-			var edit = edit
-			edit.content = edit.content["m.new_content"] ?? edit.content
-			return edit
-		}
+		return await EventRevision.history(of: event, edits: edits)
 	}
 
 	public func relatedEvents(to event: Event, in room: RoomStore, relation: String) async throws -> [Event] {

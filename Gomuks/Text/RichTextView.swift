@@ -95,6 +95,18 @@ private struct BlockView: View {
 			MathBlock(source: source)
 		case .image(let image):
 			InlineMediaView(image: image)
+		case .changed(let change, let block):
+			BlockView(block: block)
+				.strikethrough(change == .removed)
+				.padding(.horizontal, 6)
+				.padding(.vertical, 2)
+				.background(Color.change(change), in: .rect(cornerRadius: 6))
+				// Removed blocks may have the same index as a block that still exists.
+				.transformEnvironment(\.expandedDetails) { expanded in
+					if change == .removed {
+						expanded = nil
+					}
+				}
 		}
 	}
 
@@ -267,6 +279,10 @@ private struct CodeBlock: View {
 					style.isBold ? .stronglyEmphasized : [], style.isItalic ? .emphasized : [],
 				]
 				part.underlineStyle = style.isUnderlined ? .single : nil
+			}
+			if let change = token.change {
+				part.backgroundColor = .change(change)
+				part.strikethroughStyle = change == .removed ? .single : nil
 			}
 			output += part
 		}

@@ -4,6 +4,7 @@ import SwiftUI
 struct GalleryView: View {
 	let event: Event
 	let room: RoomStore
+	var changes: RichText?
 
 	private static let maxItemSize = CGSize(width: 280, height: 150)
 
@@ -51,7 +52,7 @@ struct GalleryView: View {
 			}
 		}
 		if event.content["body"]?.nonEmptyString != nil {
-			TextBody(event: event, room: room)
+			TextBody(event: event, room: room, changes: changes)
 		}
 	}
 }
