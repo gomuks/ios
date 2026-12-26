@@ -159,7 +159,7 @@ private struct AdvancedRoomOptions: View {
 			}
 			Section {
 				Button("Add initial state event", systemImage: "plus") {
-					draft.initialState.append(RoomDraft.StateEvent())
+					draft.initialState.append(EventDraft())
 				}
 			}
 		}
@@ -197,16 +197,6 @@ private struct AdvancedRoomOptions: View {
 	}
 }
 
-private struct InvalidJSONLabel: View {
-	let text: String
-
-	var body: some View {
-		if !RoomDraft.isValidJSON(text) {
-			Text("Not a valid JSON object").foregroundStyle(.red)
-		}
-	}
-}
-
 private struct RemoveButton: View {
 	let action: () -> Void
 
@@ -215,12 +205,6 @@ private struct RemoveButton: View {
 			.labelStyle(.iconOnly)
 			.buttonStyle(.borderless)
 			.foregroundStyle(.red)
-	}
-}
-
-extension View {
-	fileprivate func identifierInput() -> some View {
-		textInputAutocapitalization(.never).autocorrectionDisabled()
 	}
 }
 

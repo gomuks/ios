@@ -21,26 +21,6 @@ public struct RoomDraft: Sendable, Equatable {
 		}
 	}
 
-	public struct StateEvent: Sendable, Equatable, Identifiable {
-		public let id = UUID()
-		public var type: String
-		public var stateKey: String
-		public var content: String
-
-		public init(type: String = "", stateKey: String = "", content: String = "{\n\n}") {
-			self.type = type
-			self.stateKey = stateKey
-			self.content = content
-		}
-	}
-
-	public struct InvalidJSONError: LocalizedError, Equatable {
-		public let field: String
-		public var errorDescription: String? { "\(field) isn't a valid JSON object." }
-	}
-
-	private static let emptyJSON = "{\n\n}"
-
 	public var name = ""
 	public var topic = ""
 	public var aliasLocalpart = ""
@@ -58,16 +38,16 @@ public struct RoomDraft: Sendable, Equatable {
 	/// Milliseconds since the Unix epoch.
 	public var createTimestamp = ""
 	public var customRoomID = ""
-	public var powerLevelOverride = emptyJSON
-	public var creationContent = emptyJSON
-	public var initialState: [StateEvent] = []
+	public var powerLevelOverride = EventDraft.emptyJSON
+	public var creationContent = EventDraft.emptyJSON
+	public var initialState: [EventDraft] = []
 
 	public init() {}
 
 	/// Derived from the other options, and changing it applies a template to them.
 	public var kind: Kind {
 		get {
-			if (try? Self.parse(creationContent, field: ""))?["type"]?.string == "m.space" {
+			if (try? EventDraft.parse(creationContent, field: ""))?["type"]?.string == "m.space" {
 				.space
 			} else {
 				isDirect ? .directChat : .room
@@ -111,7 +91,7 @@ public struct RoomDraft: Sendable, Equatable {
 		guard let timestamp else {
 			return nil
 		}
-		let content = try Self.parse(creationContent, field: "Creation content")
+		let content = try EventDraft.parse(creationContent, field: "Creation content")
 		return [
 			"timestamp": .int(timestamp), "content": content.setting("room_version", .string(trimmedVersion)),
 		]
@@ -121,7 +101,7 @@ public struct RoomDraft: Sendable, Equatable {
 		var state = try initialState.filter { !$0.type.isEmpty && !$0.content.isEmpty }.map { event -> JSONValue in
 			[
 				"type": .string(event.type), "state_key": .string(event.stateKey),
-				"content": try Self.parse(event.content, field: "The content of \(event.type)"),
+				"content": try event.parsedContent(),
 			]
 		}
 		if isEncrypted {
@@ -132,8 +112,8 @@ public struct RoomDraft: Sendable, Equatable {
 			"is_direct": .bool(isDirect),
 			"invite": .array(invites.compactMap { Self.nonEmpty($0.userID) }),
 			"initial_state": .array(state),
-			"creation_content": try Self.parse(creationContent, field: "Creation content"),
-			"power_level_content_override": try Self.parse(powerLevelOverride, field: "Power level override"),
+			"creation_content": try EventDraft.parse(creationContent, field: "Creation content"),
+			"power_level_content_override": try EventDraft.parse(powerLevelOverride, field: "Power level override"),
 		]
 		request["name"] = Self.nonEmpty(name)
 		request["topic"] = Self.nonEmpty(topic)
@@ -144,19 +124,8 @@ public struct RoomDraft: Sendable, Equatable {
 		return .object(request)
 	}
 
-	public static func isValidJSON(_ text: String) -> Bool {
-		(try? parse(text, field: "")) != nil
-	}
-
-	private static func parse(_ text: String, field: String) throws -> JSONValue {
-		guard let value = try? JSONValue(parsing: Data(text.utf8)), value.object != nil else {
-			throw InvalidJSONError(field: field)
-		}
-		return value
-	}
-
 	private static func set(_ key: String, _ value: JSONValue?, in json: inout String) {
-		let content = (try? parse(json, field: "")) ?? [:]
+		let content = (try? EventDraft.parse(json, field: "")) ?? [:]
 		json = String(decoding: content.setting(key, value).serialized(pretty: true), as: UTF8.self)
 	}
 

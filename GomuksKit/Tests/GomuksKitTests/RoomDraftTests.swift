@@ -85,9 +85,9 @@ struct RoomDraftTests {
 	@Test func rejectsInvalidJSON() {
 		var draft = RoomDraft()
 		draft.creationContent = "[]"
-		#expect(throws: RoomDraft.InvalidJSONError(field: "Creation content")) { try draft.request() }
+		#expect(throws: EventDraft.InvalidJSONError(field: "Creation content")) { try draft.request() }
 		draft.creationContent = "{}"
 		draft.initialState = [.init(type: "com.example", content: "{")]
-		#expect(throws: RoomDraft.InvalidJSONError(field: "The content of com.example")) { try draft.request() }
+		#expect(throws: EventDraft.InvalidJSONError(field: "The content of com.example")) { try draft.request() }
 	}
 }

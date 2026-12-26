@@ -1,3 +1,4 @@
+import GomuksKit
 import SwiftUI
 
 /// A multiline text field for JSON, which doesn't replace quotes and dashes with typographic ones.
@@ -20,5 +21,21 @@ struct JSONEditor: View {
 					view.reloadInputViews()
 				}
 			}
+	}
+}
+
+struct InvalidJSONLabel: View {
+	let text: String
+
+	var body: some View {
+		if !EventDraft.isValidJSON(text) {
+			Text("Not a valid JSON object").foregroundStyle(.red)
+		}
+	}
+}
+
+extension View {
+	func identifierInput() -> some View {
+		textInputAutocapitalization(.never).autocorrectionDisabled()
 	}
 }
