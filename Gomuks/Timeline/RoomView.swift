@@ -274,6 +274,7 @@ struct MessageActions: ViewModifier {
 			} message: { text in
 				Text(text)
 			}
+			.sheet(item: $context.selectionTarget) { TextSelectionView(event: $0) }
 			.sheet(item: $context.reactionTarget) { event in
 				EmojiPicker(room: context.room, allowsFreeform: true) { emoji in
 					session.perform {

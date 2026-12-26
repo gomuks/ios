@@ -301,6 +301,48 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("edit-attachment-removed")
 	}
 
+	func testTextSelection() throws {
+		try openRoom()
+		let composer = app.descendants(matching: .any)["composer"].firstMatch
+		let title = "Selection test \(Int(Date.now.timeIntervalSince1970))"
+		composer.tap()
+		composer.typeText("""
+			\(title)
+
+			Some **bold**, *italic* and `code` with a [link](https://example.com) and a ||secret|| word
+
+			* first item that is long enough to be wrapped to more than one line on a phone
+			* second item
+
+			> quoted text
+
+			```
+			let code = 1
+			let more = 2
+			```
+			""")
+		app.buttons["send"].tap()
+		let sent = app.collectionViews["timeline"].staticTexts[title].firstMatch
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		sleep(3)
+		sent.press(forDuration: 1)
+		XCTAssertTrue(app.buttons["Select Text"].waitForExistence(timeout: 5))
+		app.buttons["Select Text"].tap()
+		let text = app.textViews["selectable-text"]
+		XCTAssertTrue(text.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("text-selection")
+		XCTAssertFalse((text.value as? String ?? "").contains("secret"))
+		text.links["Hidden spoiler"].firstMatch.tap()
+		let isRevealed = expectation(for: NSPredicate(format: "value CONTAINS 'secret'"), evaluatedWith: text)
+		wait(for: [isRevealed], timeout: 5)
+
+		text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: 24)).doubleTap()
+		XCTAssertTrue(app.menuItems["Copy"].firstMatch.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("text-selection-word")
+	}
+
 	func testEditHistory() throws {
 		try openRoom()
 		let timeline = app.collectionViews["timeline"]

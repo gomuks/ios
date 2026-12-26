@@ -43,6 +43,14 @@ struct EventMenu {
 			&& (event.sender == client.userID || ownLevel >= powerLevels.level(for: .redact))
 	}
 
+	private var hasText: Bool {
+		switch item.kind {
+		case .text, .gallery: event.content["body"]?.nonEmptyString != nil
+		case .media: MediaContent.hasCaption(event.content)
+		default: false
+		}
+	}
+
 	func build() -> UIMenu {
 		var sections: [UIMenuElement] = []
 		if canReact {
@@ -114,6 +122,7 @@ struct EventMenu {
 			action("Copy Text", "doc.on.doc", if: item.kind == .text || event.content["body"]?.nonEmptyString != nil) {
 				UIPasteboard.general.string = event.content["body"]?.string
 			},
+			action("Select Text", "text.cursor", if: hasText) { context.selectionTarget = event },
 		]
 	}
 

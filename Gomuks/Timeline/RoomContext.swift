@@ -48,6 +48,8 @@ final class RoomContext {
 	var attachment: Attachment?
 	let previews = PreviewDrafts()
 	var reactionTarget: Event?
+	/// The message whose text is being selected.
+	var selectionTarget: Event?
 	var reasonPrompt: ReasonPrompt?
 	var commandForm: CommandForm?
 	var buttonPress: ButtonPress?

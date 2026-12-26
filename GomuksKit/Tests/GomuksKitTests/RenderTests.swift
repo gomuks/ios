@@ -45,6 +45,29 @@ struct RenderTests {
 		])
 	}
 
+	@Test func flattensBlocks() {
+		let text = RichText(html: """
+			<h2>Title</h2>
+			<blockquote><p>quote</p></blockquote>
+			<ol start="3"><li>a<p>b</p></li><li><ul><li>c</li></ul></li><li></li></ol>
+			<hr>
+			<details><summary>More</summary>hidden</details>
+			<table><tr><td>1</td><td>2</td></tr></table>
+			""")
+		func inline(_ text: String) -> [Inline] { [.text(text, TextStyle())] }
+		#expect(text.paragraphs == [
+			TextParagraph(kind: .heading(2), content: inline("Title")),
+			TextParagraph(content: inline("quote"), indent: 1, isQuote: true),
+			TextParagraph(content: inline("a"), marker: "3.", indent: 1),
+			TextParagraph(content: inline("b"), indent: 1),
+			TextParagraph(content: inline("c"), marker: "4. •", indent: 2),
+			TextParagraph(content: [], marker: "5.", indent: 1),
+			TextParagraph(content: inline("More")),
+			TextParagraph(content: inline("hidden"), indent: 1),
+			TextParagraph(content: inline("1") + inline("\t") + inline("2")),
+		])
+	}
+
 	@Test func parsesCodeBlocks() {
 		let text = RichText(html: """
 			<pre class="chroma"><code><span class="line"><span class="cl"><span class="kd">let</span> x
