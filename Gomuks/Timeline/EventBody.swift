@@ -10,12 +10,12 @@ struct EventBody: View {
 	var body: some View {
 		switch item.kind {
 		case .text:
-			TextBody(event: event, room: room)
+			TextBody(event: event, room: room).flightAnchor(.text, for: event)
 		case .media:
 			if let media = MediaContent(event.content, isSticker: event.type == EventType.sticker) {
-				MediaMessageView(media: media, roomID: room.roomID)
+				MediaMessageView(media: media, roomID: room.roomID).flightAnchor(.media, for: event)
 				if MediaContent.hasCaption(event.content) {
-					TextBody(event: event, room: room)
+					TextBody(event: event, room: room).flightAnchor(.text, for: event)
 				}
 			}
 		case .gallery:

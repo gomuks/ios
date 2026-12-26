@@ -56,6 +56,12 @@ actor MediaLoader {
 			return cached
 		}
 		let file = try await file(request.uri, isEncrypted: request.isEncrypted, isAvatar: request.isAvatar)
+		return try await cache(file, as: request)
+	}
+
+	/// Decodes a local file and keeps it in memory as the result of the request.
+	@discardableResult
+	func cache(_ file: URL, as request: ImageRequest) async throws -> LoadedImage {
 		let image = try await Self.decode(file, maxPixelSize: request.maxPixelSize)
 		let pixels = image.image.size.width * image.image.size.height
 		memoryCache.setObject(

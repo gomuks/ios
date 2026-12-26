@@ -205,13 +205,38 @@ struct TimelineView: UIViewRepresentable {
 			snapshot.reconfigureItems(changed.map { .event($0.id) })
 
 			let isNewMessage = !previous.isEmpty && newItems.last.map { previous[$0.id] == nil } ?? false
-			if isAtBottom, isLive, !hasSwitched {
+			if isAtBottom, isLive, !hasSwitched, isNewMessage, collectionView.window != nil, let flight = context.flight,
+				flight.itemID == newItems.last?.id {
+				context.flight = nil
+				fly(flight, snapshot)
+				// Extra layout passes would delay the animation of the composer.
+				guard !changed.isEmpty else {
+					return hasSwitched
+				}
+			} else if isAtBottom, isLive, !hasSwitched {
 				dataSource.apply(snapshot, animatingDifferences: isNewMessage && collectionView.window != nil)
 			} else {
 				applyKeepingPosition(snapshot)
 			}
 			Task { redrawVisibleCells() }
 			return hasSwitched
+		}
+
+		/// Inserts a new message that moves from the composer to its place in the timeline.
+		private func fly(_ flight: MessageFlight, _ snapshot: NSDiffableDataSourceSnapshot<Int, ItemID>) {
+			let layout = collectionView.collectionViewLayout as? TimelineLayout
+			layout?.slidesNewMessages = false
+			UIView.animate(springDuration: Animation.keyboardDuration, bounce: 0, options: .allowUserInteraction) {
+				dataSource.apply(snapshot, animatingDifferences: true)
+			}
+			layout?.slidesNewMessages = true
+			guard let cell = dataSource.indexPath(for: .event(flight.itemID)).flatMap(collectionView.cellForItem) else {
+				return
+			}
+			// The height of the composer has just changed, but the timeline hasn't started moving yet.
+			let oldOffset = collectionView.layer.presentation()?.bounds.minY ?? collectionView.contentOffset.y
+			let distance = collectionView.contentOffset.y - oldOffset
+			flight.start(row: cell.contentView, scrollDistance: distance)
 		}
 
 		/// Pages without any visible messages don't cause new cells to be displayed, so the delegate isn't enough.
@@ -487,6 +512,8 @@ struct TimelineView: UIViewRepresentable {
 	/// Makes new messages slide in with the existing ones instead of fading in on top of them.
 	private final class TimelineLayout: UICollectionViewCompositionalLayout {
 		private var newMessages: Set<Int> = []
+		/// Whether new messages come from below the timeline rather than being placed directly in their final position.
+		var slidesNewMessages = true
 
 		init() {
 			var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
@@ -520,7 +547,9 @@ struct TimelineView: UIViewRepresentable {
 			else {
 				return super.initialLayoutAttributesForAppearingItem(at: indexPath)
 			}
-			attributes.transform = CGAffineTransform(translationX: 0, y: -last.frame.maxY)
+			if slidesNewMessages {
+				attributes.transform = CGAffineTransform(translationX: 0, y: -last.frame.maxY)
+			}
 			return attributes
 		}
 	}

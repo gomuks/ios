@@ -36,7 +36,8 @@ struct RoomView: View {
 
 	private var timeline: some View {
 		GeometryReader { geometry in
-			let items = TimelineBuilder(room: room, preferences: client.preferences).build(room.visibleTimeline)
+			let events = room.detached == nil ? room.timeline + room.placeholders : room.visibleTimeline
+			let items = TimelineBuilder(room: room, preferences: client.preferences).build(events)
 			TimelineView(
 				items: items, context: context, insets: geometry.safeAreaInsets,
 				isLoading: room.detached?.hasOlder ?? room.hasMoreHistory, isLive: room.detached == nil,

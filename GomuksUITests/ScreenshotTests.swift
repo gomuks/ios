@@ -261,6 +261,49 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("edit-attachment-removed")
 	}
 
+	func testSendAnimation() throws {
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		let composer = app.descendants(matching: .any)["composer"].firstMatch
+		composer.tap()
+		sleep(1)
+		let id = Int(Date.now.timeIntervalSince1970)
+
+		func send(_ text: String) {
+			composer.typeText(text)
+			sleep(1)
+			app.buttons["send"].tap()
+			sleep(3)
+		}
+
+		send("Short \(id)")
+		send("First line \(id)\nSecond line that is long enough to be wrapped to more than one line\nThird line\nFourth *line*")
+		let message = timeline.staticTexts["Short \(id)"].firstMatch
+		message.swipeLeft()
+		sleep(1)
+		send("Reply \(id)")
+		app.buttons["Attach"].firstMatch.tap()
+		app.buttons["Photo or Video"].firstMatch.tap()
+		let photo = app.images.matching(NSPredicate(format: "label CONTAINS 'Photo'")).firstMatch
+		XCTAssertTrue(photo.waitForExistence(timeout: 20))
+		photo.tap()
+		XCTAssertTrue(app.staticTexts["Ready to send"].waitForExistence(timeout: 60))
+		composer.tap()
+		send("Caption \(id)")
+		screenshot("send-animation")
+
+		timeline.staticTexts["Reply \(id)"].firstMatch.press(forDuration: 1)
+		app.buttons["Open Thread"].tap()
+		let threadComposer = app.textViews.matching(identifier: "composer").allElementsBoundByIndex.last { $0.isHittable }
+		let field = try XCTUnwrap(threadComposer)
+		field.tap()
+		sleep(1)
+		field.typeText("Thread \(id)\nSecond line")
+		app.buttons.matching(identifier: "send").allElementsBoundByIndex.last { $0.isHittable }?.tap()
+		sleep(3)
+		screenshot("send-animation-thread")
+	}
+
 	func testURLPreview() throws {
 		try openRoom()
 		let composer = app.descendants(matching: .any)["composer"].firstMatch

@@ -58,6 +58,9 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * The `GomuksShare` extension only uses `BackendConnection`, not `Client`. `ShareSuggestions` saves a list of recent
   rooms for it in the shared keychain group. The few files it needs from the app are listed as membership exceptions of
   the `Gomuks` folder in the project file.
+* Sent messages are shown immediately using placeholders in `RoomStore`, which are replaced by the event from the response
+  of the backend. `TimelineItem.id` stays the same, so use it instead of the row ID to identify rows. `MessageFlight`
+  animates them from the composer to the timeline.
 * LaTeX is parsed and laid out by `GomuksKit/Math` using the STIX Two Math font that's included in the system. Formulas
   with unsupported commands are displayed as source code.
 * `CommandInvocation` parses commands the same way as gomuks web, and shares its test data in `Resources/commands`. Commands

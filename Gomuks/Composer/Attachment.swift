@@ -19,6 +19,7 @@ final class Attachment {
 	let name: String
 	let isVoice: Bool
 	private(set) var state: State
+	var thumbnail: UIImage?
 	@ObservationIgnored private var task: Task<Void, Never>?
 
 	/// Formats that most other clients can't show, which the backend converts to JPEG like it does for gomuks web.

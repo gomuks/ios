@@ -6,6 +6,7 @@ struct ComposerTextView: UIViewRepresentable {
 	@Binding var text: String
 	@Binding var isFocused: Bool
 	let placeholder: String
+	let anchors: ComposerAnchors
 	let onSubmit: () -> Void
 	let onPaste: (NSItemProvider) -> Void
 
@@ -32,11 +33,15 @@ struct ComposerTextView: UIViewRepresentable {
 
 	func updateUIView(_ view: PastingTextView, context: Context) {
 		context.coordinator.parent = self
+		anchors.textView = view
 		view.onSubmit = onSubmit
 		view.onPasteMedia = onPaste
 		view.placeholder = placeholder
 		if view.text != text {
 			view.text = text
+			if text.isEmpty {
+				view.fadeInPlaceholder()
+			}
 		}
 		view.updatePlaceholder()
 		context.coordinator.setFocused(isFocused, view)
@@ -125,6 +130,12 @@ final class PastingTextView: UITextView {
 	@available(*, unavailable)
 	required init?(coder: NSCoder) {
 		fatalError("init(coder:) has not been implemented")
+	}
+
+	/// Keeps the placeholder from overlapping with a sent message that's still moving out of the composer.
+	func fadeInPlaceholder() {
+		UIView.performWithoutAnimation { placeholderLabel.alpha = 0 }
+		UIView.animate(withDuration: 0.2, delay: 0.1) { self.placeholderLabel.alpha = 1 }
 	}
 
 	func updatePlaceholder() {

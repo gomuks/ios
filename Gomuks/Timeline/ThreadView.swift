@@ -27,8 +27,10 @@ struct ThreadView: View {
 	var body: some View {
 		GeometryReader { geometry in
 			let events = events
+			let placeholders = room.placeholders.filter { $0.threadRoot == rootID }
 			TimelineView(
-				items: TimelineBuilder(room: room, preferences: session.preferences, options: .init(isThread: true)).build(events),
+				items: TimelineBuilder(room: room, preferences: session.preferences, options: .init(isThread: true))
+					.build(events + placeholders),
 				context: context, insets: geometry.safeAreaInsets, isLoading: isLoading || !hasLoaded,
 				showsReceipts: false, onReachStart: loadMore
 			)

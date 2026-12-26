@@ -50,6 +50,9 @@ final class RoomContext {
 	/// The thread event that new messages should have as their fallback reply target.
 	@ObservationIgnored var lastThreadEvent: String?
 	@ObservationIgnored var threadEvents: Set<String> = []
+	@ObservationIgnored let composerAnchors = ComposerAnchors()
+	/// The message that's about to move from the composer to the timeline.
+	@ObservationIgnored var flight: MessageFlight?
 
 	var isAtBottom = true
 	private(set) var isJumping = false

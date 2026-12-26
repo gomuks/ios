@@ -152,7 +152,7 @@ struct ComposerView: View {
 			ComposerTextView(
 				text: $context.draft, isFocused: $isFocused,
 				placeholder: context.attachment == nil ? room.meta.isEncrypted ? "Encrypted message" : "Message" : "Caption",
-				onSubmit: send, onPaste: paste
+				anchors: context.composerAnchors, onSubmit: send, onPaste: paste
 			)
 			Button("Emoji", systemImage: "face.smiling") { isPickingEmoji = true }
 				.buttonStyle(.icon(width: 34, height: 44))
@@ -304,9 +304,21 @@ struct ComposerView: View {
 		}
 		let previews = offersPreviews || editing != nil ? context.previews.previews : []
 		let isShowingNewest = context.isShowingNewest
+		var placeholder: Event?
+		let thumbnail = context.attachment?.imageRequest.flatMap(session.media.cachedImage)?.image
+			?? context.attachment?.thumbnail
 
 		withAnimation(.keyboard) {
 			if editing == nil {
+				if isShowingNewest {
+					placeholder = client.addPlaceholder(
+						text, in: room, baseContent: baseContent, replyTo: replyTo, threadRoot: context.threadRoot,
+						lastThreadEvent: context.lastThreadEvent
+					)
+					context.flight = placeholder.flatMap {
+						MessageFlight(itemID: $0.rowID, from: context.composerAnchors, image: thumbnail)
+					}
+				}
 				context.draft = ""
 				context.replyTo = nil
 				context.attachment?.discard()
@@ -317,12 +329,12 @@ struct ComposerView: View {
 			}
 		}
 		stopTyping()
-		session.perform {
+		session.perform { [placeholder] in
 			do {
 				try await client.sendMessage(
 					text, in: room, baseContent: baseContent, replyTo: replyTo, editing: editing,
 					threadRoot: context.threadRoot, lastThreadEvent: context.lastThreadEvent,
-					urlPreviews: previews
+					urlPreviews: previews, placeholder: placeholder
 				)
 				if editing == nil {
 					ShareSuggestions.donate(room.meta, media: session.media)
@@ -437,7 +449,9 @@ private struct ComposerContextBar: View {
 				}
 			}
 			if let attachment = context.attachment {
-				AttachmentBar(attachment: attachment, canRemove: !context.isEditingSticker) {
+				AttachmentBar(
+					attachment: attachment, canRemove: !context.isEditingSticker, anchors: context.composerAnchors
+				) {
 					attachment.discard()
 					withAnimation(.keyboard) { context.attachment = nil }
 				} retry: {
@@ -471,7 +485,7 @@ extension AnyTransition {
 	static var composerBar: AnyTransition {
 		.move(edge: .top).combined(with: .asymmetric(
 			insertion: .opacity.animation(.easeInOut(duration: 0.15)),
-			removal: .opacity.animation(.easeInOut(duration: 0.2))
+			removal: .opacity.animation(.easeOut(duration: 0.1))
 		))
 	}
 }
@@ -489,16 +503,16 @@ struct CancelButton: View {
 private struct AttachmentBar: View {
 	let attachment: Attachment
 	let canRemove: Bool
+	let anchors: ComposerAnchors
 	let cancel: () -> Void
 	let retry: () -> Void
-	@State private var thumbnail: UIImage?
 	@Environment(\.displayScale) private var displayScale
 	@Environment(Session.self) private var session
 
 	var body: some View {
 		HStack(spacing: 10) {
 			Group {
-				if let thumbnail {
+				if let thumbnail = attachment.thumbnail {
 					Image(uiImage: thumbnail).resizable().scaledToFill()
 				} else {
 					Image(systemName: attachment.isVoice ? "waveform" : "doc.fill").foregroundStyle(.tint)
@@ -507,6 +521,7 @@ private struct AttachmentBar: View {
 			.frame(width: 44, height: 44)
 			.background(.fill.tertiary)
 			.clipShape(.rect(cornerRadius: 8))
+			.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.thumbnailFrame = $0 }
 			VStack(alignment: .leading, spacing: 3) {
 				Text(attachment.isVoice ? "Voice message" : attachment.name).font(.caption.weight(.semibold)).lineLimit(1).truncationMode(.middle)
 				switch attachment.state {
@@ -533,8 +548,15 @@ private struct AttachmentBar: View {
 		.padding(.trailing, 6)
 		.padding(.top, 10)
 		.task(id: ObjectIdentifier(attachment)) {
-			thumbnail = nil
-			thumbnail = await loadThumbnail()
+			if attachment.thumbnail == nil {
+				attachment.thumbnail = await loadThumbnail()
+			}
+		}
+		.task(id: attachment.imageRequest) {
+			// Avoids having to download the image again when it's displayed in the timeline.
+			if let file = attachment.file, let request = attachment.imageRequest {
+				_ = try? await session.media.cache(file, as: request)
+			}
 		}
 	}
 
@@ -560,6 +582,16 @@ private struct AttachmentBar: View {
 		return try? await session.media.image(
 			ImageRequest(uri: uri, isEncrypted: isEncrypted, maxPixelSize: 256)
 		).image
+	}
+}
+
+extension Attachment {
+	/// The request that's used for displaying the image after it has been sent.
+	fileprivate var imageRequest: ImageRequest? {
+		guard case .ready(let content) = state, let media = MediaContent(content, isSticker: false), media.kind == .image else {
+			return nil
+		}
+		return media.uri.map { ImageRequest(uri: $0, isEncrypted: media.isEncrypted) }
 	}
 }
 
