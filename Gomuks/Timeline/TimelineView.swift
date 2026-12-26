@@ -518,10 +518,10 @@ struct TimelineView: UIViewRepresentable {
 				source: container, window: window,
 				originalCenter: window.convert(snapshot.rect, from: cell).midY - snapshot.headroom / 2
 			)
-			let distance = moveMenuBelow(preview)
+			let menu = EventMenu(item, context, session)
+			let distance = moveMenuBelow(preview, menu.build())
 			// The final positions are known when the animation starts.
 			animator?.addAnimations { preview.slide(from: distance) }
-			let menu = EventMenu(item, context, session)
 			guard menu.canReact else {
 				return
 			}
@@ -536,14 +536,13 @@ struct TimelineView: UIViewRepresentable {
 
 		/// Makes the system place the menu below the message, and returns how far up the preview was moved for that.
 		///
-		/// The menu is placed above previews whose center is in the lower half of the window. Otherwise it's placed below,
-		/// and the system moves the preview further up if the menu doesn't fit.
-		private func moveMenuBelow(_ preview: MenuPreview) -> Double {
+		/// The system places the menu above the message if there isn't enough space below it.
+		private func moveMenuBelow(_ preview: MenuPreview, _ menu: UIMenu) -> Double {
 			// The menu is next to the preview when there isn't much vertical space.
 			guard preview.window.traitCollection.verticalSizeClass != .compact else {
 				return 0
 			}
-			let distance = max(preview.originalCenter - (preview.window.bounds.midY - 20), 0)
+			let distance = max(preview.originalCenter - preview.center(above: menu), 0)
 			menuAnchor.frame.origin.y -= distance
 			return distance
 		}

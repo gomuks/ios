@@ -10,6 +10,39 @@ struct MenuPreview {
 	/// The vertical center of the preview in the window before the menu was opened.
 	let originalCenter: Double
 
+	/// Where the system would place the center of the preview to fit the given menu between it and the bottom of the window.
+	///
+	/// This needs to match the layout of the system: if it moves the preview any further, it does that with a separate
+	/// animation, and the two don't look smooth together.
+	func center(above menu: UIMenu) -> Double {
+		let margin = 16.0
+		let safeArea = window.bounds.inset(by: window.safeAreaInsets).insetBy(dx: margin, dy: margin)
+		let height = size.height * min(safeArea.width / size.width, 1)
+		let menuHeight = min(estimatedHeight(of: menu), window.bounds.height * 0.6)
+		let lowest = safeArea.maxY - menuHeight - margin - height / 2
+		// Menus are placed above previews whose center is in the lower half of the window.
+		return max(min(lowest, window.bounds.midY - 20), safeArea.minY + height / 2)
+	}
+
+	/// The height of a menu with a title and inline sections, as there's no API for measuring it.
+	private func estimatedHeight(of menu: UIMenu) -> Double {
+		let traits = window.traitCollection
+		let metrics = UIFontMetrics(forTextStyle: .body)
+		func scaled(_ value: Double) -> Double { metrics.scaledValue(for: value, compatibleWith: traits) }
+		let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+		let hasIcons = !traits.preferredContentSizeCategory.isAccessibilityCategory
+		let textWidth = hasIcons ? 161.0 : window.bounds.width - 80
+		let sections = menu.children.compactMap { ($0 as? UIMenu)?.children }.filter { !$0.isEmpty }
+		let rows = sections.joined().map { row in
+			let bounds = (row.title as NSString).boundingRect(
+				with: CGSize(width: textWidth, height: .infinity), options: .usesLineFragmentOrigin,
+				attributes: [.font: font], context: nil
+			)
+			return bounds.height + scaled(21.7)
+		}
+		return rows.reduce(0, +) + scaled(60.3) + scaled(21) * Double(sections.count - 1)
+	}
+
 	/// The views that the system uses to display the preview at different stages of the opening animation.
 	///
 	/// They contain scaled copies of the preview, which can only be recognized by their shape.
@@ -37,8 +70,10 @@ struct MenuPreview {
 		let containers = displayedViews.compactMap { view in
 			window.subviews.first { view.isDescendant(of: $0) }
 		}
-		// The effect view dims everything behind the menu.
-		for view in Set(containers).flatMap(\.subviews) where !(view is UIVisualEffectView) {
+		// While the menu is opening, the system displays a copy that follows the actual preview and menu. Moving both
+		// would move the copy twice. The container of the actual ones also has an effect view for dimming the background.
+		let copies = Set(containers).filter { !$0.subviews.contains { $0 is UIVisualEffectView } }
+		for view in copies.flatMap(\.subviews) {
 			Self.slide(view, from: distance)
 		}
 	}
