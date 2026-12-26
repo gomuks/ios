@@ -12,9 +12,12 @@ struct TimelineView: UIViewRepresentable {
 	let isLoading: Bool
 	/// False if there are newer messages that haven't been loaded.
 	var isLive = true
+	/// Whether older messages should only be loaded after tapping a button.
+	var isPaused = false
 	var showsReceipts = true
 	let onReachStart: () -> Void
 	var onReachEnd: () -> Void = {}
+	var onContinue: () -> Void = {}
 
 	@Environment(Session.self) private var session
 
@@ -30,6 +33,8 @@ struct TimelineView: UIViewRepresentable {
 		let coordinator = context.coordinator
 		coordinator.onReachStart = onReachStart
 		coordinator.onReachEnd = onReachEnd
+		coordinator.onContinue = onContinue
+		coordinator.isPaused = isPaused
 		coordinator.showsReceipts = showsReceipts
 		coordinator.update(insets: insets, animated: context.transaction.animation != nil)
 		let hasSwitched = coordinator.update(items: items, isLoading: isLoading, isLive: isLive)
@@ -43,6 +48,7 @@ struct TimelineView: UIViewRepresentable {
 		enum ItemID: Hashable {
 			case event(EventRowID)
 			case loadingOlder
+			case loadOlderButton
 			case loadingNewer
 		}
 
@@ -73,6 +79,8 @@ struct TimelineView: UIViewRepresentable {
 		private var activeSwipe: (item: TimelineItem, state: ReplySwipe)?
 		var onReachStart: () -> Void = {}
 		var onReachEnd: () -> Void = {}
+		var onContinue: () -> Void = {}
+		var isPaused = false
 		var showsReceipts = true
 
 		private static let flipped = CGAffineTransform(scaleX: 1, y: -1)
@@ -117,12 +125,24 @@ struct TimelineView: UIViewRepresentable {
 				}
 				cell.backgroundConfiguration = .clear()
 			}
+			let buttonCell = UICollectionView.CellRegistration<StableCell, ItemID> { [weak self] cell, _, _ in
+				cell.contentConfiguration = UIHostingConfiguration {
+					Button("Load older messages") { self?.onContinue() }
+						.buttonStyle(.bordered)
+						.frame(maxWidth: .infinity)
+						.padding()
+						.scaleEffect(y: -1)
+				}
+				cell.backgroundConfiguration = .clear()
+			}
 			dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView) { view, indexPath, id in
 				switch id {
 				case .event(let rowID):
 					view.dequeueConfiguredReusableCell(using: eventCell, for: indexPath, item: rowID)
 				case .loadingOlder, .loadingNewer:
 					view.dequeueConfiguredReusableCell(using: loadingCell, for: indexPath, item: id)
+				case .loadOlderButton:
+					view.dequeueConfiguredReusableCell(using: buttonCell, for: indexPath, item: id)
 				}
 			}
 			collectionView.frame = container.bounds
@@ -228,7 +248,7 @@ struct TimelineView: UIViewRepresentable {
 			}
 			snapshot.appendItems(newItems.reversed().map { .event($0.id) })
 			if isLoading {
-				snapshot.appendItems([.loadingOlder])
+				snapshot.appendItems([isPaused ? .loadOlderButton : .loadingOlder])
 			}
 			let changed = newItems.filter { item in
 				previous[item.id].map { !item.isDisplayedLike($0) } ?? false
@@ -281,7 +301,7 @@ struct TimelineView: UIViewRepresentable {
 		}
 
 		private func loadMore(near indexPath: IndexPath) {
-			if indexPath.item >= items.count - 10 {
+			if !isPaused, indexPath.item >= items.count - 10 {
 				onReachStart()
 			}
 			if !isLive, indexPath.item < 10 {

@@ -67,6 +67,10 @@ final class RoomContext {
 	/// The message whose top should stay in place the next time its height changes.
 	@ObservationIgnored var resizingItem: EventRowID?
 
+	private static let hiddenEventLimitStep = 1000
+	/// How many consecutive hidden events can be loaded before older messages have to be requested manually.
+	private(set) var hiddenEventLimit = hiddenEventLimitStep
+
 	var isAtBottom = true
 	private(set) var isJumping = false
 	private(set) var highlightedEvent: String?
@@ -206,6 +210,10 @@ final class RoomContext {
 		}
 		highlightedEvent = nil
 		scrollRequest += 1
+	}
+
+	func continueLoading(past hiddenEvents: Int) {
+		hiddenEventLimit = hiddenEvents + Self.hiddenEventLimitStep
 	}
 
 	/// Scrolls to an event in the room, switching to a detached timeline if it isn't in the current one.
