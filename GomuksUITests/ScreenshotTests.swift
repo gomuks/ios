@@ -79,6 +79,16 @@ final class ScreenshotTests: XCTestCase {
 		app.buttons["Reply"].tap()
 		sleep(1)
 		screenshot("reply")
+
+		let timeline = app.collectionViews["timeline"]
+		for _ in 0..<10 where sent.exists && sent.isHittable {
+			timeline.swipeDown()
+		}
+		XCTAssertFalse(sent.exists && sent.isHittable)
+		app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Replying to'")).firstMatch.tap()
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		XCTAssertTrue(sent.isHittable)
+		screenshot("reply-jump")
 	}
 
 	func testMentionOptions() throws {

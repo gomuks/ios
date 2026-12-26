@@ -462,13 +462,13 @@ private struct ComposerContextBar: View {
 	var body: some View {
 		VStack(spacing: 0) {
 			if let editing = context.editing {
-				bar("Editing message", EventSummary.text(editing, in: context.room), icon: "pencil") {
+				bar("Editing message", editing, icon: "pencil") {
 					context.stopEditing()
 				}
 			} else if let replyTo = context.replyTo {
 				bar(
-					"Replying to \(context.room.displayName(replyTo.event.sender))",
-					EventSummary.text(replyTo.event, in: context.room), icon: "arrowshape.turn.up.left",
+					"Replying to \(context.room.displayName(replyTo.event.sender))", replyTo.event,
+					icon: "arrowshape.turn.up.left",
 					canSilence: replyTo.canMention(inThread: context.threadRoot)
 				) {
 					context.replyTo = nil
@@ -511,16 +511,26 @@ private struct ComposerContextBar: View {
 	}
 
 	private func bar(
-		_ title: String, _ detail: String, icon: String, canSilence: Bool = false, cancel: @escaping () -> Void
+		_ title: String, _ event: Event, icon: String, canSilence: Bool = false, cancel: @escaping () -> Void
 	) -> some View {
 		HStack(spacing: 10) {
-			Image(systemName: icon).foregroundStyle(.tint)
-			VStack(alignment: .leading, spacing: 1) {
-				Text(title).font(.caption.weight(.semibold))
-				Text(detail).font(.caption).foregroundStyle(.secondary)
+			Button {
+				session.jump(to: event.eventID, from: context)
+			} label: {
+				HStack(spacing: 10) {
+					Image(systemName: icon).foregroundStyle(.tint)
+					VStack(alignment: .leading, spacing: 1) {
+						Text(title).font(.caption.weight(.semibold))
+						Text(EventSummary.text(event, in: context.room)).font(.caption).foregroundStyle(.secondary)
+					}
+					.lineLimit(1)
+				}
+				.padding(.leading, 16)
+				.frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+				.contentShape(.rect)
 			}
-			.lineLimit(1)
-			.frame(maxWidth: .infinity, alignment: .leading)
+			.buttonStyle(.plain)
+			.accessibilityHint("Jumps to the message")
 			HStack(spacing: 0) {
 				if canSilence {
 					silenceButton
@@ -528,7 +538,6 @@ private struct ComposerContextBar: View {
 				CancelButton { withAnimation(.keyboard, cancel) }
 			}
 		}
-		.padding(.leading, 16)
 		.padding(.trailing, 6)
 		.padding(.top, 8)
 		.transition(.composerBar)
