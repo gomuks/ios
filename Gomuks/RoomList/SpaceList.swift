@@ -130,18 +130,39 @@ extension RoomFilter {
 
 struct SettingsButton: View {
 	@Environment(Session.self) private var session
+	@Environment(SessionManager.self) private var sessions
 
 	var body: some View {
-		Button {
-			session.panel = .settings
-		} label: {
+		Group {
+			if sessions.backends.count > 1 {
+				Menu {
+					BackendPicker()
+				} label: {
+					label
+				} primaryAction: {
+					session.panel = .settings
+				}
+			} else {
+				Button { session.panel = .settings } label: { label }
+			}
+		}
+		.accessibilityLabel("Settings")
+		.accessibilityValue(sessions.hasUnreadElsewhere ? "Unread notifications in another backend" : "")
+		.accessibilityIdentifier("settings")
+	}
+
+	private var label: some View {
+		Group {
 			if let state = session.client.state {
 				AvatarView(id: state.userID, name: state.displayName, url: state.avatarURL, size: 32)
 			} else {
 				Image(systemName: "gearshape")
 			}
 		}
-		.accessibilityLabel("Settings")
-		.accessibilityIdentifier("settings")
+		.overlay(alignment: .topTrailing) {
+			if sessions.hasUnreadElsewhere {
+				Circle().fill(.red).frame(width: 10, height: 10)
+			}
+		}
 	}
 }

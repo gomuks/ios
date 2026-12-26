@@ -29,10 +29,6 @@ public struct ShareTarget: Codable, Sendable, Hashable, Identifiable {
 	}
 }
 
-extension KeychainItem<[ShareTarget]> {
-	public static var shareTargets: Self { Self(account: "share-targets") }
-}
-
 extension BackendConnection {
 	public func isEncrypted(_ target: ShareTarget) async throws -> Bool {
 		let events = try await execute("get_specific_room_state", ["keys": [

@@ -20,71 +20,116 @@ final class PushManager {
 		let date = Date.now
 	}
 
-	private(set) var status = Status.disabled
-	@ObservationIgnored private var lastRegistration: Registration?
+	private var statuses: [BackendID: Status] = [:]
+	@ObservationIgnored private let registry: BackendRegistry
+	@ObservationIgnored private var clients: [BackendID: Client] = [:]
+	@ObservationIgnored private var registrations: [BackendID: Registration] = [:]
+	/// The system provides the token again whenever another backend connects.
+	@ObservationIgnored private var registering: Set<BackendID> = []
+
+	init(registry: BackendRegistry) {
+		self.registry = registry
+	}
+
+	func status(for id: BackendID) -> Status {
+		statuses[id] ?? .disabled
+	}
 
 	/// Asks for permission if it hasn't been asked yet, then requests a push token from the system.
-	func activate(client: Client) async {
+	func activate(_ client: Client) async {
+		let storage = client.storage
+		clients[storage.id] = client
 		do {
 			guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else {
-				status = .denied
+				statuses[storage.id] = .denied
 				await stop()
 				// The identity is kept if this fails, so that it's tried again on the next connection.
-				if let identity = KeychainItem.pushIdentity.load(), await unregister(identity, client: client) {
-					KeychainItem.pushIdentity.delete()
+				if let identity = storage.pushIdentity.load(), await unregister(identity, client: client) {
+					storage.pushIdentity.delete()
 				}
 				return
 			}
-			if status != .enabled {
-				status = .connecting
+			if status(for: storage.id) != .enabled {
+				statuses[storage.id] = .connecting
 			}
 			UIApplication.shared.registerForRemoteNotifications()
 		} catch {
-			registrationFailed(error)
+			statuses[storage.id] = .failed(error.localizedDescription)
 		}
 	}
 
 	func registrationFailed(_ error: any Error) {
-		status = .failed(error.localizedDescription)
+		for id in clients.keys {
+			statuses[id] = .failed(error.localizedDescription)
+		}
 	}
 
-	func register(token: Data, client: Client?) async {
-		guard let client else {
-			return
+	func register(token: Data) async {
+		await withDiscardingTaskGroup { group in
+			// Backends that aren't connected are registered the next time they are.
+			for client in clients.values where client.status == .connected {
+				group.addTask { await self.register(client, token: token) }
+			}
 		}
-		let identity = KeychainItem.pushIdentity.load() ?? PushIdentity()
-		if let last = lastRegistration, last.identity == identity, last.token == token,
+	}
+
+	private func register(_ client: Client, token: Data) async {
+		let storage = client.storage
+		let identity = storage.pushIdentity.load() ?? PushIdentity()
+		if let last = registrations[storage.id], last.identity == identity, last.token == token,
 			last.date.timeIntervalSinceNow > -12 * 60 * 60 {
-			status = .enabled
+			statuses[storage.id] = .enabled
 			return
 		}
-		KeychainItem.pushIdentity.save(identity)
+		guard registering.insert(storage.id).inserted else {
+			return
+		}
+		defer { registering.remove(storage.id) }
+		storage.pushIdentity.save(identity)
+		let newStatus: Status
+		var registration: Registration?
 		do {
 			try await client.registerPush(
 				identity, token: token, appID: Bundle.main.bundleIdentifier ?? "", isSandbox: Self.usesSandbox
 			)
-			lastRegistration = Registration(identity: identity, token: token)
-			status = .enabled
+			registration = Registration(identity: identity, token: token)
+			newStatus = .enabled
 			log.info("Registered for push notifications")
 		} catch {
-			registrationFailed(error)
+			newStatus = .failed(error.localizedDescription)
+		}
+		// Notifications may have been disabled during the request.
+		if clients[storage.id] === client {
+			registrations[storage.id] = registration ?? registrations[storage.id]
+			statuses[storage.id] = newStatus
 		}
 	}
 
-	func deactivate(client: Client) async {
-		status = .disabled
-		await stop()
-		guard let identity = KeychainItem.pushIdentity.load() else {
+	/// Stops notifications from a backend that was removed or whose notifications were disabled.
+	func deactivate(_ id: BackendID, client: Client?) async {
+		clients[id] = nil
+		statuses[id] = nil
+		registrations[id] = nil
+		await MessageNotification.removeDelivered(from: id)
+		if registry.load().contains(where: \.allowsNotifications) {
+			await refreshBadge()
+		} else {
+			await stop()
+		}
+		let storage = BackendStorage(id)
+		guard let identity = storage.pushIdentity.load() else {
 			return
 		}
-		KeychainItem.pushIdentity.delete()
-		await unregister(identity, client: client)
+		storage.pushIdentity.delete()
+		if let client {
+			await unregister(identity, client: client)
+		}
 	}
 
 	private func stop() async {
 		// The system token is invalidated too, so pushes will stop even if the backend can't be reached.
 		UIApplication.shared.unregisterForRemoteNotifications()
-		lastRegistration = nil
+		registrations = [:]
 		let center = UNUserNotificationCenter.current()
 		center.removeAllDeliveredNotifications()
 		try? await center.setBadgeCount(0)
@@ -109,9 +154,18 @@ final class PushManager {
 	}
 
 	/// Updates the badge and removes notifications for rooms that have been read.
-	func update(_ unread: UnreadNotifications) async {
-		try? await UNUserNotificationCenter.current().setBadgeCount(unread.count)
-		await MessageNotification.removeDelivered { !unread.rooms.contains($0.roomID) }
+	func update(_ unread: UnreadNotifications, for id: BackendID) async {
+		await setUnreadCount(unread.count, for: id)
+		await MessageNotification.removeDelivered(from: id) { !unread.rooms.contains($0.roomID) }
+	}
+
+	func setUnreadCount(_ count: Int, for id: BackendID) async {
+		BackendStorage(id).unreadCount.save(count)
+		await refreshBadge()
+	}
+
+	func refreshBadge() async {
+		try? await UNUserNotificationCenter.current().setBadgeCount(registry.totalUnread())
 	}
 
 	/// Builds installed directly from Xcode use Apple's sandbox servers, while TestFlight and the App Store don't.

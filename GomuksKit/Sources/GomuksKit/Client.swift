@@ -6,6 +6,8 @@ import OSLog
 private let log = Logger(subsystem: "app.gomuks.ios", category: "client")
 
 public enum ConnectionStatus: Sendable, Equatable {
+	/// Not connected until `Client.start()` is called.
+	case paused
 	case connecting
 	case connected
 	case disconnected(error: String, nextAttempt: Date)
@@ -15,7 +17,7 @@ public enum ConnectionStatus: Sendable, Equatable {
 
 @MainActor @Observable
 public final class Client {
-	public private(set) var status = ConnectionStatus.connecting
+	public private(set) var status = ConnectionStatus.paused
 	public private(set) var state: ClientState?
 	public private(set) var syncStatus: SyncStatus?
 	/// True when the store is up to date with the backend.
@@ -23,24 +25,26 @@ public final class Client {
 	public private(set) var cacheStatus = "Disabled"
 	public let store: StateStore
 	public let preferences: PreferenceStore
-	public nonisolated let connection: BackendConnection
+	public nonisolated let connection: any BackendConnection
+	public nonisolated let storage: BackendStorage
 
 	@ObservationIgnored public private(set) var imageAuthToken: String?
-	@ObservationIgnored private var position = BackendConnection.StreamPosition()
+	@ObservationIgnored private var position = StreamPosition()
 	@ObservationIgnored private var runTask: Task<Void, Never>?
 	@ObservationIgnored private var maintenanceTask: Task<Void, Never>?
 	@ObservationIgnored private var pathMonitor: NWPathMonitor?
 	@ObservationIgnored private var lastActivity = Date.distantPast
 	@ObservationIgnored private var lastAcknowledged: Int?
 	@ObservationIgnored private var cache: StateCache?
-	@ObservationIgnored private var isStarted = false
+	@ObservationIgnored private var cacheLoad: Task<Void, Never>?
 	@ObservationIgnored private var pendingStateRequests: [(roomID: String, type: String, stateKey: String)] = []
 
 	public var userID: String { state?.userID ?? store.userID }
 
-	public init(connection: BackendConnection, defaults: UserDefaults = .standard) {
+	public init(connection: BackendConnection, storage: BackendStorage) {
 		self.connection = connection
-		preferences = PreferenceStore(defaults: defaults)
+		self.storage = storage
+		preferences = PreferenceStore(defaults: storage.defaults)
 		store = StateStore(preferences: preferences)
 		store.publishInterval = .milliseconds(500)
 	}
@@ -52,12 +56,12 @@ public final class Client {
 		guard runTask == nil else {
 			return
 		}
-		let isFirstStart = !isStarted
-		isStarted = true
+		status = .connecting
+		// The client may be paused and started again before the cache has been loaded.
+		let cacheLoad = cacheLoad ?? Task { await loadCache() }
+		self.cacheLoad = cacheLoad
 		runTask = Task { [weak self] in
-			if isFirstStart {
-				await self?.loadCache()
-			}
+			await cacheLoad.value
 			await self?.connectLoop()
 		}
 		maintenanceTask = Task { [weak self] in
@@ -90,6 +94,7 @@ public final class Client {
 	public func pause() async {
 		runTask?.cancel()
 		runTask = nil
+		status = .paused
 		maintenanceTask?.cancel()
 		maintenanceTask = nil
 		pathMonitor?.cancel()
@@ -108,9 +113,9 @@ public final class Client {
 	/// Clears everything stored on the device for this account.
 	public func reset() async {
 		await pause()
+		await cacheLoad?.value
 		store.clear()
-		await (cache ?? StateCache()).delete()
-		cache = nil
+		await takeCache().delete()
 	}
 
 	private func connectLoop() async {
@@ -238,7 +243,7 @@ public final class Client {
 		guard preferences.bool(.lowBandwidth) else {
 			return
 		}
-		let cache = StateCache()
+		let cache = StateCache(path: storage.stateCache)
 		do {
 			if let (userID, sync) = try await cache.load() {
 				store.userID = userID
@@ -254,6 +259,12 @@ public final class Client {
 			cacheStatus = "Failed: \(error.localizedDescription)"
 			await cache.delete()
 		}
+	}
+
+	/// Returns the cache for deleting it. Writing to it after that would create the file again.
+	private func takeCache() -> StateCache {
+		defer { cache = nil }
+		return cache ?? StateCache(path: storage.stateCache)
 	}
 
 	private func flushCache() async {
@@ -993,8 +1004,7 @@ public final class Client {
 	/// Forgets the on-disk room list cache. It's recreated on the next launch unless low bandwidth mode is disabled.
 	public func deleteCache() async {
 		store.isCachingEnabled = false
-		await (cache ?? StateCache()).delete()
-		cache = nil
+		await takeCache().delete()
 		cacheStatus = "Deleted"
 	}
 
@@ -1106,18 +1116,12 @@ public final class Client {
 
 	// MARK: Media
 
-	/// Media players can't use the auth cookie, so they need a short-lived token in the URL.
 	public func playableMediaURL(_ uri: ContentURI, isEncrypted: Bool) -> URL {
-		connection.mediaURL(uri, isEncrypted: isEncrypted, authToken: imageAuthToken)
+		connection.playableURL(uri, isEncrypted: isEncrypted, authToken: imageAuthToken)
 	}
 
 	public func getURLPreview(_ url: String, encrypt: Bool) async throws -> JSONValue {
-		let request = URLRequest(url: connection.url("url_preview", query: ["url": url, "encrypt": String(encrypt)]))
-		let (data, response) = try await connection.data(for: request)
-		guard response.statusCode == 200 else {
-			throw BackendError.unexpectedStatus(response.statusCode, nil)
-		}
-		return try JSONValue(parsing: data)
+		try await connection.urlPreview(url, encrypt: encrypt)
 	}
 }
 

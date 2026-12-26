@@ -81,9 +81,9 @@ final class MessageLimitTests: XCTestCase {
 
 	/// Running out of stack space crashes the whole test process instead of failing the test.
 	private func render(_ html: String) {
-		let session = Session(connection: BackendConnection(credentials: Credentials(
+		let session = Session(connection: RemoteConnection(credentials: Credentials(
 			server: URL(string: "http://localhost:1")!, username: "", password: ""
-		)))
+		)), storage: BackendStorage(.original))
 		withLimitedStack {
 			let controller = UIHostingController(
 				rootView: RichTextView(text: RichText(html: html))

@@ -65,7 +65,7 @@ final class Attachment: Identifiable {
 		return canBeSpoiler ? content.settingSpoiler(isSpoiler) : content
 	}
 
-	func upload(with connection: BackendConnection) {
+	func upload(with connection: any BackendConnection) {
 		guard let file, let options else {
 			return
 		}

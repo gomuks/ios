@@ -364,7 +364,7 @@ struct ComposerView: View {
 					urlPreviews: previews, mentionsRoom: mentionsRoom, placeholder: placeholder
 				)
 				if editing == nil {
-					ShareSuggestions.donate(room.meta, media: session.media)
+					ShareSuggestions.donate(room.meta, session: session)
 				}
 				if !isShowingNewest, editing == nil {
 					context.scrollToBottom()
@@ -397,7 +397,7 @@ struct ComposerView: View {
 		session.perform {
 			do {
 				try await action(replyTo)
-				ShareSuggestions.donate(room.meta, media: session.media)
+				ShareSuggestions.donate(room.meta, session: session)
 				if !isShowingNewest {
 					context.scrollToBottom()
 				}

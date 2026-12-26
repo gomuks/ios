@@ -7,8 +7,9 @@ final class ShareViewController: UIViewController {
 	override func viewDidLoad() {
 		super.viewDidLoad()
 		let content = SharedContent(extensionContext)
-		let roomID = (extensionContext?.intent as? INSendMessageIntent)?.conversationIdentifier
-		let host = UIHostingController(rootView: ShareView(content: content, suggestedRoomID: roomID) { [weak self] isSent in
+		let room = (extensionContext?.intent as? INSendMessageIntent)?.conversationIdentifier
+			.map(RoomReference.init(conversationID:))
+		let host = UIHostingController(rootView: ShareView(content: content, suggestedRoom: room) { [weak self] isSent in
 			content.discard()
 			if isSent {
 				self?.extensionContext?.completeRequest(returningItems: nil)

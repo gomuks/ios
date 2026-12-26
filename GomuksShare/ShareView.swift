@@ -1,29 +1,60 @@
 import GomuksKit
 import SwiftUI
 
+/// A backend that messages can be shared with.
+struct ShareBackend: Identifiable {
+	let profile: BackendProfile
+	let connection: any BackendConnection
+	let destinations: [ShareDestination]
+
+	var id: BackendID { profile.id }
+
+	static func all() -> [ShareBackend] {
+		BackendRegistry().load().compactMap { profile in
+			let storage = BackendStorage(profile.id)
+			guard let connection = storage.connect(to: profile.location), let targets = storage.shareTargets.load(),
+				!targets.isEmpty
+			else {
+				return nil
+			}
+			return ShareBackend(profile: profile, connection: connection, destinations: targets.map {
+				ShareDestination(backendID: profile.id, connection: connection, target: $0)
+			})
+		}
+	}
+}
+
+struct ShareDestination: Identifiable, Hashable {
+	let backendID: BackendID
+	let connection: any BackendConnection
+	let target: ShareTarget
+
+	var id: RoomReference { RoomReference(backendID: backendID, roomID: target.id) }
+
+	static func == (left: Self, right: Self) -> Bool { left.id == right.id }
+	func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
 struct ShareView: View {
-	@State private var path: [ShareTarget]
+	@State private var path: [ShareDestination]
 	@State private var query = ""
 	let content: SharedContent
 	let onFinish: (_ isSent: Bool) -> Void
 
-	private let targets: [ShareTarget]
-	private let connection: BackendConnection?
+	private let backends: [ShareBackend]
 
-	init(content: SharedContent, suggestedRoomID: String?, onFinish: @escaping (_ isSent: Bool) -> Void) {
+	init(content: SharedContent, suggestedRoom: RoomReference?, onFinish: @escaping (_ isSent: Bool) -> Void) {
 		self.content = content
 		self.onFinish = onFinish
-		connection = KeychainItem.credentials.load().map { credentials in
-			BackendConnection(credentials: credentials) { KeychainItem.credentials.save($0) }
-		}
-		targets = KeychainItem.shareTargets.load() ?? []
-		_path = State(initialValue: targets.filter { $0.id == suggestedRoomID })
+		let backends = ShareBackend.all()
+		self.backends = backends
+		_path = State(initialValue: backends.flatMap(\.destinations).filter { $0.id == suggestedRoom })
 	}
 
 	var body: some View {
 		NavigationStack(path: $path) {
 			Group {
-				if connection == nil || targets.isEmpty {
+				if backends.isEmpty {
 					ContentUnavailableView(
 						"Open gomuks first", systemImage: "bubble.left.and.bubble.right",
 						description: Text("You need to log in and load the room list in the app before sharing.")
@@ -39,10 +70,8 @@ struct ShareView: View {
 					Button(role: .close) { onFinish(false) }
 				}
 			}
-			.navigationDestination(for: ShareTarget.self) { target in
-				if let connection {
-					ShareComposer(content: content, target: target, connection: connection) { onFinish(true) }
-				}
+			.navigationDestination(for: ShareDestination.self) { destination in
+				ShareComposer(content: content, destination: destination) { onFinish(true) }
 			}
 		}
 		.tint(Color("AccentColor"))
@@ -50,12 +79,15 @@ struct ShareView: View {
 
 	private var roomList: some View {
 		let searchable = query.searchable
-		let matches = targets.filter { $0.matches(searchable) }
-		return List(matches) { target in
-			NavigationLink(value: target) {
-				HStack(spacing: 12) {
-					ShareAvatar(target: target, connection: connection)
-					Text(target.name).lineLimit(1)
+		let matches = backends.map { backend in
+			(backend.profile, backend.destinations.filter { $0.target.matches(searchable) })
+		}.filter { !$0.1.isEmpty }
+		return List {
+			ForEach(matches, id: \.0.id) { profile, destinations in
+				if backends.count > 1 {
+					Section(profile.title) { rows(destinations) }
+				} else {
+					rows(destinations)
 				}
 			}
 		}
@@ -67,12 +99,22 @@ struct ShareView: View {
 		}
 		.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search recent rooms")
 	}
+
+	private func rows(_ destinations: [ShareDestination]) -> some View {
+		ForEach(destinations) { destination in
+			NavigationLink(value: destination) {
+				HStack(spacing: 12) {
+					ShareAvatar(destination: destination)
+					Text(destination.target.name).lineLimit(1)
+				}
+			}
+		}
+	}
 }
 
 private struct ShareComposer: View {
 	@Bindable var content: SharedContent
-	let target: ShareTarget
-	let connection: BackendConnection
+	let destination: ShareDestination
 	let onSent: () -> Void
 
 	@State private var isSending = false
@@ -110,7 +152,7 @@ private struct ShareComposer: View {
 			}
 		}
 		.disabled(isSending)
-		.navigationTitle(target.name)
+		.navigationTitle(destination.target.name)
 		.toolbar {
 			ToolbarItem(placement: .confirmationAction) {
 				if isSending {
@@ -131,7 +173,7 @@ private struct ShareComposer: View {
 	private func upload() async {
 		error = nil
 		do {
-			try await content.upload(to: target, with: connection)
+			try await content.upload(to: destination)
 		} catch {
 			self.error = error.localizedDescription
 		}
@@ -142,7 +184,7 @@ private struct ShareComposer: View {
 		error = nil
 		Task {
 			do {
-				try await content.send(to: target, with: connection)
+				try await content.send(to: destination)
 				onSent()
 			} catch {
 				self.error = error.localizedDescription
@@ -203,12 +245,12 @@ private struct AttachmentRow: View {
 }
 
 private struct ShareAvatar: View {
-	let target: ShareTarget
-	let connection: BackendConnection?
+	let destination: ShareDestination
 	@State private var image: UIImage?
 
 	private static let size = 36.0
 
+	private var target: ShareTarget { destination.target }
 	private var id: String { target.dmUserID ?? target.id }
 
 	var body: some View {
@@ -230,13 +272,14 @@ private struct ShareAvatar: View {
 	}
 
 	private func load() async {
-		guard image == nil, let connection, let uri = ContentURI(target.avatar) else {
+		guard image == nil, let uri = ContentURI(target.avatar) else {
 			return
 		}
-		let request = URLRequest(url: connection.mediaURL(uri, isAvatar: true))
-		guard let (data, response) = try? await connection.data(for: request), response.statusCode == 200 else {
+		guard let file = try? await destination.connection.download(uri, isEncrypted: false, isAvatar: true) else {
 			return
 		}
-		image = await UIImage(data: data)?.byPreparingThumbnail(ofSize: CGSize(width: Self.size * 3, height: Self.size * 3))
+		defer { try? FileManager.default.removeItem(at: file) }
+		let size = CGSize(width: Self.size * 3, height: Self.size * 3)
+		image = await UIImage(contentsOfFile: file.path)?.byPreparingThumbnail(ofSize: size)
 	}
 }

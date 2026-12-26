@@ -26,7 +26,7 @@ enum Panel: Hashable, Identifiable {
 	var id: Self { self }
 }
 
-/// Everything that belongs to one logged in account, including the navigation state.
+/// Everything that belongs to one backend that has been opened, including the navigation state.
 @MainActor @Observable
 final class Session {
 	let client: Client
@@ -43,50 +43,57 @@ final class Session {
 			}
 		}
 	}
+	var selectedRoom: RoomReference? { selectedRoomID.map { RoomReference(backendID: id, roomID: $0) } }
 	var panel: Panel?
 	var errorMessage: String?
 	/// An event that should be scrolled to once its room is open.
 	var jumpTarget: (roomID: String, eventID: String)?
 
-	@ObservationIgnored private var pauseTask: Task<Void, Never>?
+	private(set) var isConnected = false
+	/// The last change to the connection. They're applied one at a time, as pausing isn't immediate.
+	@ObservationIgnored private var connectionChange: Task<Void, Never>?
 	@ObservationIgnored private var roomContexts: [String: RoomContext] = [:]
 
+	var id: BackendID { client.storage.id }
 	var store: StateStore { client.store }
 	var preferences: PreferenceStore { client.preferences }
 
-	init(connection: BackendConnection) {
-		client = Client(connection: connection)
-		media = MediaLoader(connection: connection)
+	init(connection: any BackendConnection, storage: BackendStorage) {
+		client = Client(connection: connection, storage: storage)
+		media = MediaLoader(connection: connection, storage: storage)
 		codeThemes = CodeThemeLoader(connection: connection)
 	}
 
-	func scenePhaseChanged(to phase: ScenePhase) {
-		switch phase {
-		case .active:
-			let pausing = pauseTask
-			pauseTask = nil
-			Task {
-				await pausing?.value
+	/// Starts or pauses the connection. The state is kept while it's paused.
+	func setConnected(_ isConnected: Bool) {
+		guard isConnected != self.isConnected else {
+			return
+		}
+		self.isConnected = isConnected
+		let previousChange = connectionChange
+		if isConnected {
+			connectionChange = Task {
+				await previousChange?.value
 				client.start()
 			}
-		case .background:
-			ShareSuggestions.save(client.store.roomList)
+		} else {
 			// Without the background task the system could suspend the app before the cache has been saved.
 			let identifier = UIApplication.shared.beginBackgroundTask()
-			pauseTask = Task {
+			connectionChange = Task {
+				await previousChange?.value
 				await client.pause()
 				UIApplication.shared.endBackgroundTask(identifier)
 			}
-		default:
-			break
 		}
 	}
 
 	func destroy() async {
 		audio.stop()
+		setConnected(false)
+		await connectionChange?.value
 		await client.reset()
 		await media.clear()
-		RoomContext.deleteDrafts()
+		RoomContext.deleteDrafts(from: client.storage.defaults)
 	}
 
 	/// Runs an action and shows an alert if it fails.

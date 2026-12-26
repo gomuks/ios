@@ -89,8 +89,17 @@ public struct PushPayload: Sendable, Hashable {
 		dismissedRooms.contains(notification.roomID) && notification.timestamp <= timestamp ?? .max
 	}
 
+	static func decrypt<Source>(_ userInfo: [AnyHashable: Any], keys: [(Source, Data)]) throws -> (Source, PushPayload) {
+		for (source, key) in keys {
+			if let payload = try? PushPayload(userInfo: userInfo, key: key) {
+				return (source, payload)
+			}
+		}
+		throw CryptoKitError.authenticationFailure
+	}
+
 	/// Decrypts the payload of a remote notification.
-	public init(userInfo: [AnyHashable: Any], key: Data) throws {
+	init(userInfo: [AnyHashable: Any], key: Data) throws {
 		guard let encoded = userInfo["payload"] as? String, let encrypted = Data(base64Encoded: encoded) else {
 			throw CocoaError(.coderReadCorrupt)
 		}

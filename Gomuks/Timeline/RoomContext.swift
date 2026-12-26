@@ -85,13 +85,15 @@ final class RoomContext {
 	@ObservationIgnored private var highlightTask: Task<Void, Never>?
 
 	private static let draftPrefix = "draft-"
+	private let defaults: UserDefaults
 	private var draftKey: String { "\(Self.draftPrefix)\(room.roomID)\(threadRoot ?? "")" }
 
 	init(room: RoomStore, client: Client, threadRoot: String? = nil) {
 		self.room = room
 		self.client = client
 		self.threadRoot = threadRoot
-		draft = UserDefaults.standard.string(forKey: "\(Self.draftPrefix)\(room.roomID)\(threadRoot ?? "")") ?? ""
+		defaults = client.storage.defaults
+		draft = defaults.string(forKey: "\(Self.draftPrefix)\(room.roomID)\(threadRoot ?? "")") ?? ""
 	}
 
 	private func saveDraft() {
@@ -99,15 +101,15 @@ final class RoomContext {
 			return
 		}
 		if draft.isEmpty {
-			UserDefaults.standard.removeObject(forKey: draftKey)
+			defaults.removeObject(forKey: draftKey)
 		} else {
-			UserDefaults.standard.set(draft, forKey: draftKey)
+			defaults.set(draft, forKey: draftKey)
 		}
 	}
 
-	static func deleteDrafts() {
-		for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(draftPrefix) {
-			UserDefaults.standard.removeObject(forKey: key)
+	static func deleteDrafts(from defaults: UserDefaults) {
+		for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(draftPrefix) {
+			defaults.removeObject(forKey: key)
 		}
 	}
 

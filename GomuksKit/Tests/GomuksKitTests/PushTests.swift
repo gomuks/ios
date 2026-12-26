@@ -17,8 +17,22 @@ struct PushTests {
 		#expect(message.sender.name == "Alice")
 		#expect(message.sender.avatar == ContentURI("mxc://example.com/abc"))
 		#expect(message.isMention && message.hasSound && !message.isDM && !message.isReply)
-		let notification = MessageNotification(message)
+		let notification = MessageNotification(message, backendID: BackendID(rawValue: "other"))
 		#expect(MessageNotification(userInfo: notification.userInfo) == notification)
+	}
+
+	@Test func findsBackendOfPayload() throws {
+		let otherKey = Data(repeating: 0, count: 32)
+		let userInfo = ["payload": Self.encrypted]
+		let (source, payload) = try PushPayload.decrypt(userInfo, keys: [("a", otherKey), ("b", Self.key)])
+		#expect(source == "b")
+		#expect(payload.unreadCount == 5)
+		#expect(throws: (any Error).self) { try PushPayload.decrypt(userInfo, keys: [("a", otherKey)]) }
+	}
+
+	@Test func assignsOldNotificationsToOriginalBackend() throws {
+		let notification = try #require(MessageNotification(userInfo: ["room_id": "!a", "event_id": "$a"]))
+		#expect(notification.backendID == .original)
 	}
 
 	@Test func rejectsInvalidPayloads() {

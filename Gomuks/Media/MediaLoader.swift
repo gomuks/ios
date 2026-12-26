@@ -29,18 +29,24 @@ struct UnsupportedImageError: LocalizedError {
 
 /// Downloads media from the backend, with an in-memory cache for images and a size-limited disk cache for all files.
 actor MediaLoader {
-	private static let directory = URL.cachesDirectory.appending(path: "media")
 	private static let maxDiskSize = 500 * 1024 * 1024
 
-	private let connection: BackendConnection
+	private let connection: any BackendConnection
+	private let directory: URL
+	private let exportDirectory: URL
 	private nonisolated(unsafe) let memoryCache = NSCache<NSString, LoadedImage>()
 	private var downloads: [String: Task<URL, any Error>] = [:]
 	private var failedUntil: [String: Date] = [:]
 
-	init(connection: BackendConnection) {
+	init(connection: any BackendConnection, storage: BackendStorage) {
 		self.connection = connection
+		directory = storage.cachesDirectory("media")
+		exportDirectory = storage.temporaryDirectory("export")
 		memoryCache.totalCostLimit = 128 * 1024 * 1024
-		Task.detached(priority: .background) { Self.pruneDiskCache() }
+		Task.detached(priority: .background) { [directory, exportDirectory] in
+			try? FileManager.default.removeItem(at: exportDirectory)
+			Self.pruneDiskCache(directory)
+		}
 	}
 
 	private static func memoryKey(_ request: ImageRequest) -> NSString {
@@ -74,7 +80,7 @@ actor MediaLoader {
 	func file(_ uri: ContentURI, isEncrypted: Bool, isAvatar: Bool = false) async throws -> URL {
 		let hash = SHA256.hash(data: Data("\(uri.string) \(isAvatar)".utf8))
 		let name = hash.map { String(format: "%02x", $0) }.joined()
-		let destination = Self.directory.appending(path: name)
+		let destination = directory.appending(path: name)
 		if FileManager.default.fileExists(atPath: destination.path) {
 			try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: destination.path)
 			return destination
@@ -85,10 +91,9 @@ actor MediaLoader {
 		if let retryAt = failedUntil[name], retryAt > .now {
 			throw URLError(.resourceUnavailable)
 		}
-		let url = connection.mediaURL(uri, isEncrypted: isEncrypted, isAvatar: isAvatar)
 		let download = Task {
-			let (temporary, _) = try await connection.download(url)
-			try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+			let temporary = try await connection.download(uri, isEncrypted: isEncrypted, isAvatar: isAvatar)
+			try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 			try? FileManager.default.removeItem(at: destination)
 			try FileManager.default.moveItem(at: temporary, to: destination)
 			return destination
@@ -109,7 +114,7 @@ actor MediaLoader {
 			throw URLError(.badURL)
 		}
 		let file = try await file(uri, isEncrypted: media.isEncrypted)
-		let directory = URL.temporaryDirectory.appending(path: "export/\(file.lastPathComponent)")
+		let directory = exportDirectory.appending(path: file.lastPathComponent)
 		try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 		var destination = directory.appending(path: media.safeFilename)
 		if destination.pathExtension.isEmpty, let source = CGImageSourceCreateWithURL(file as CFURL, nil),
@@ -124,8 +129,8 @@ actor MediaLoader {
 
 	func clear() {
 		memoryCache.removeAllObjects()
-		try? FileManager.default.removeItem(at: Self.directory)
-		try? FileManager.default.removeItem(at: URL.temporaryDirectory.appending(path: "export"))
+		try? FileManager.default.removeItem(at: directory)
+		try? FileManager.default.removeItem(at: exportDirectory)
 	}
 
 	@concurrent
@@ -152,8 +157,7 @@ actor MediaLoader {
 		)
 	}
 
-	private static func pruneDiskCache() {
-		try? FileManager.default.removeItem(at: URL.temporaryDirectory.appending(path: "export"))
+	private static func pruneDiskCache(_ directory: URL) {
 		let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
 		let files = (try? FileManager.default.contentsOfDirectory(
 			at: directory, includingPropertiesForKeys: Array(keys)

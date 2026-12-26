@@ -1,0 +1,224 @@
+import GomuksKit
+import XCTest
+
+@testable import Gomuks
+
+@MainActor
+final class SessionManagerTests: XCTestCase {
+	private let registry = BackendRegistry(name: "test-\(UUID().uuidString)")
+	private let suite = "test-\(UUID().uuidString)"
+	private var connections: [BackendID: FakeConnection] = [:]
+	private var profiles: [BackendProfile] = []
+
+	private lazy var defaults = UserDefaults(suiteName: suite)!
+
+	override func tearDown() async throws {
+		registry.delete()
+		defaults.removePersistentDomain(forName: suite)
+		for profile in profiles {
+			BackendStorage(profile.id).delete(keepingDevicePreferences: false)
+		}
+	}
+
+	private func profile(_ name: String, _ mode: BackendProfile.ConnectionMode) -> BackendProfile {
+		let server = URL(string: "https://\(name).example.com")!
+		let profile = BackendProfile(id: .random(), location: .remote(server: server), connectionMode: mode)
+		profiles.append(profile)
+		connections[profile.id] = FakeConnection(userID: "@\(name):example.com")
+		return profile
+	}
+
+	private func manager(_ backends: [BackendProfile]) -> SessionManager {
+		registry.save(backends)
+		return reload()
+	}
+
+	private func reload() -> SessionManager {
+		SessionManager(registry: registry, defaults: defaults) { self.connections[$0.id] }
+	}
+
+	private func wait(until condition: () -> Bool, line: UInt = #line) async throws {
+		for _ in 0..<500 where !condition() {
+			try await Task.sleep(for: .milliseconds(10))
+		}
+		XCTAssertTrue(condition(), line: line)
+	}
+
+	private func isConnected(_ manager: SessionManager, _ backend: BackendProfile) -> Bool {
+		let client = manager.sessions[backend.id]?.client
+		return client?.status == .connected && client?.isInitialized == true
+	}
+
+	func testConnectsLazyBackendsOnlyWhileSelected() async throws {
+		let (eager, lazy) = (profile("eager", .eager), profile("lazy", .lazy))
+		let manager = manager([eager, lazy])
+		XCTAssertEqual(manager.current?.id, eager.id)
+		manager.scenePhaseChanged(to: .active)
+		try await wait { isConnected(manager, eager) }
+		XCTAssertNil(manager.sessions[lazy.id])
+		let connection = try XCTUnwrap(connections[lazy.id])
+		var streams = await connection.streamCount
+		XCTAssertEqual(streams, 0)
+
+		manager.select(lazy.id)
+		try await wait { isConnected(manager, lazy) }
+		XCTAssertTrue(isConnected(manager, eager))
+
+		manager.select(eager.id)
+		try await wait { manager.sessions[lazy.id]?.client.status == .paused }
+		XCTAssertTrue(isConnected(manager, eager))
+		streams = await connection.streamCount
+		XCTAssertEqual(streams, 1)
+	}
+
+	func testPausesAllInBackground() async throws {
+		let backends = [profile("a", .eager), profile("b", .eager), profile("c", .lazy)]
+		let manager = manager(backends)
+		manager.scenePhaseChanged(to: .active)
+		try await wait { isConnected(manager, backends[0]) && isConnected(manager, backends[1]) }
+		manager.scenePhaseChanged(to: .background)
+		try await wait { manager.sessions.values.allSatisfy { $0.client.status == .paused } }
+		// Opening a session for a notification action doesn't connect to it.
+		XCTAssertNotNil(manager.session(for: backends[2].id))
+		XCTAssertEqual(manager.sessions[backends[2].id]?.isConnected, false)
+		manager.scenePhaseChanged(to: .active)
+		try await wait { isConnected(manager, backends[0]) && isConnected(manager, backends[1]) }
+		XCTAssertEqual(manager.sessions[backends[2].id]?.client.status, .paused)
+	}
+
+	func testChangingConnectionMode() async throws {
+		let (first, second) = (profile("a", .eager), profile("b", .lazy))
+		let manager = manager([first, second])
+		manager.scenePhaseChanged(to: .active)
+		manager.setConnectionMode(.eager, for: second.id)
+		try await wait { isConnected(manager, second) }
+		manager.setConnectionMode(.lazy, for: second.id)
+		try await wait { manager.sessions[second.id]?.client.status == .paused }
+		manager.setConnectionMode(.lazy, for: first.id)
+		try await wait { isConnected(manager, first) }
+		XCTAssertEqual(registry.load().map(\.connectionMode), [.lazy, .lazy])
+	}
+
+	func testRemembersSelectionAndUsers() async throws {
+		let (first, second) = (profile("a", .eager), profile("b", .lazy))
+		let manager = manager([first, second])
+		manager.scenePhaseChanged(to: .active)
+		manager.select(second.id)
+		try await wait { manager.backends.allSatisfy { $0.user != nil } }
+		XCTAssertEqual(manager.backends.map(\.title), ["a", "b"])
+		manager.setName(" Work ", for: second.id)
+
+		let reloaded = reload()
+		XCTAssertEqual(reloaded.current?.id, second.id)
+		XCTAssertEqual(reloaded.backends.map(\.title), ["a", "Work"])
+		XCTAssertEqual(reloaded.backends.map { $0.user?.id }, ["@a:example.com", "@b:example.com"])
+	}
+
+	func testSeparatesRoomsAndDrafts() async throws {
+		let backends = [profile("a", .eager), profile("b", .eager)]
+		let manager = manager(backends)
+		manager.scenePhaseChanged(to: .active)
+		try await wait { backends.allSatisfy { isConnected(manager, $0) } }
+		let sessions = backends.compactMap { manager.sessions[$0.id] }
+		let contexts = try sessions.map { $0.context(for: try XCTUnwrap($0.store.room(FakeConnection.roomID))) }
+		contexts[0].draft = "secret"
+		let copy = RoomContext(room: contexts[1].room, client: sessions[1].client)
+		XCTAssertEqual(copy.draft, "")
+		XCTAssertEqual(sessions.map(\.client.userID), ["@a:example.com", "@b:example.com"])
+
+		sessions[0].selectedRoomID = FakeConnection.roomID
+		XCTAssertNil(sessions[1].selectedRoomID)
+		XCTAssertEqual(manager.current?.selectedRoom, RoomReference(backendID: backends[0].id, roomID: FakeConnection.roomID))
+	}
+
+	func testRemovingOnlyAffectsOneBackend() async throws {
+		let backends = [profile("a", .eager), profile("b", .lazy)]
+		for backend in backends {
+			BackendStorage(backend.id).credentials.save(
+				Credentials(server: URL(string: backend.address)!, username: "user", password: "password")
+			)
+		}
+		let manager = manager(backends)
+		manager.scenePhaseChanged(to: .active)
+		try await wait { isConnected(manager, backends[0]) && manager.unreadCounts[backends[0].id] == 3 }
+		await manager.remove(backends[0].id)
+		XCTAssertEqual(manager.current?.id, backends[1].id)
+		try await wait { isConnected(manager, backends[1]) }
+		XCTAssertEqual(registry.load().map(\.id), [backends[1].id])
+		XCTAssertNil(BackendStorage(backends[0].id).credentials.load())
+		XCTAssertNil(BackendStorage(backends[0].id).unreadCount.load())
+		XCTAssertNotNil(BackendStorage(backends[1].id).credentials.load())
+		await manager.remove(backends[1].id)
+		XCTAssertNil(manager.current)
+		XCTAssertTrue(registry.load().isEmpty)
+	}
+
+	func testCountsUnreadOfAllBackends() async throws {
+		let backends = [profile("a", .eager), profile("b", .eager), profile("c", .lazy)]
+		BackendStorage(backends[2].id).unreadCount.save(5)
+		let manager = manager(backends)
+		XCTAssertTrue(manager.hasUnreadElsewhere)
+		manager.scenePhaseChanged(to: .active)
+		try await wait { registry.totalUnread() == 3 + 3 + 5 }
+		await manager.setAllowsNotifications(false, for: backends[2].id)
+		XCTAssertEqual(registry.totalUnread(), 6)
+		XCTAssertTrue(connections[backends[2].id] != nil && manager.sessions[backends[2].id]?.isConnected != true)
+	}
+}
+
+/// A backend with a single room.
+private actor FakeConnection: BackendConnection {
+	static let roomID = "!shared"
+
+	private let userID: String
+	private(set) var streamCount = 0
+
+	nonisolated var webAddress: URL? { nil }
+
+	init(userID: String) {
+		self.userID = userID
+	}
+
+	func authenticate() async throws {}
+
+	func execute(_ command: String, _ data: JSONValue) async throws -> JSONValue { .array([]) }
+
+	func openEventStream(
+		position: StreamPosition, serverTimestamp: Int?
+	) -> AsyncThrowingStream<StreamMessage, any Error> {
+		streamCount += 1
+		let (stream, continuation) = AsyncThrowingStream.makeStream(of: StreamMessage.self)
+		continuation.yield(StreamMessage(requestID: 0, command: "client_state", data: [
+			"is_initialized": true, "is_logged_in": true, "is_verified": true, "user_id": .string(userID),
+		]))
+		continuation.yield(StreamMessage(requestID: 0, command: "sync_complete", data: ["rooms": .object([
+			Self.roomID: ["meta": [
+				"room_id": .string(Self.roomID), "name": "Room", "sorting_timestamp": 1, "unread_notifications": 3,
+			]],
+		])]))
+		continuation.yield(StreamMessage(requestID: 0, command: "init_complete", data: .object([:])))
+		return stream
+	}
+
+	func ping(_ position: StreamPosition) async throws -> PingResult { .ok }
+
+	func download(_ uri: ContentURI, isEncrypted: Bool, isAvatar: Bool) async throws -> URL {
+		throw BackendError.invalidResponse
+	}
+
+	func upload(
+		file: URL, options: UploadOptions, onProgress: @escaping @Sendable (Double) -> Void
+	) async throws -> JSONValue {
+		throw BackendError.invalidResponse
+	}
+
+	func mediaDetails(_ uri: ContentURI) async throws -> MediaContent { throw BackendError.invalidResponse }
+
+	nonisolated func playableURL(_ uri: ContentURI, isEncrypted: Bool, authToken: String?) -> URL {
+		URL(filePath: "/dev/null")
+	}
+
+	func codeTheme(_ name: String) async throws -> String { throw BackendError.invalidResponse }
+
+	func urlPreview(_ link: String, encrypt: Bool) async throws -> JSONValue { throw BackendError.invalidResponse }
+}

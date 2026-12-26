@@ -6,9 +6,9 @@ import SwiftUI
 final class CodeThemeLoader {
 	private var themes: [String: CodeTheme] = [:]
 	@ObservationIgnored private var requested: Set<String> = []
-	private let connection: BackendConnection
+	private let connection: any BackendConnection
 
-	init(connection: BackendConnection) {
+	init(connection: any BackendConnection) {
 		self.connection = connection
 	}
 
@@ -24,11 +24,10 @@ final class CodeThemeLoader {
 	}
 
 	private func load(_ name: String) async {
-		let request = URLRequest(url: connection.url("codeblock/\(name).css"))
-		guard let (data, response) = try? await connection.data(for: request), response.statusCode == 200 else {
+		guard let css = try? await connection.codeTheme(name) else {
 			requested.remove(name)
 			return
 		}
-		themes[name] = CodeTheme(css: String(decoding: data, as: UTF8.self))
+		themes[name] = CodeTheme(css: css)
 	}
 }

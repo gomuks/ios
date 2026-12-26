@@ -25,9 +25,7 @@ actor StateCache {
 	private var database: OpaquePointer?
 	private let path: URL
 
-	static let defaultPath = URL.applicationSupportDirectory.appending(path: "state-cache.db")
-
-	init(path: URL = StateCache.defaultPath) {
+	init(path: URL) {
 		self.path = path
 	}
 

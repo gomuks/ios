@@ -105,6 +105,8 @@ struct RoomListView: View {
 
 	private var statusText: String? {
 		switch client.status {
+		// The status may still be visible in the app switcher after pausing.
+		case .paused: nil
 		case .connecting: "Connecting…"
 		case .connected where !client.isInitialized: "Loading…"
 		case .connected where client.syncStatus?.isFailing == true: "Homeserver sync failing"

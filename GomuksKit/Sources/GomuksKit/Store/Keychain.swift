@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 import Security
 
-/// Secrets that are shared between the app and the notification service extension.
+/// Secrets that are shared between the app and its extensions.
 public struct KeychainItem<Value: Codable & Sendable>: Sendable {
 	let account: String
 
@@ -43,12 +43,4 @@ public struct KeychainItem<Value: Codable & Sendable>: Sendable {
 	public func delete() {
 		SecItemDelete(query as CFDictionary)
 	}
-}
-
-extension KeychainItem<Credentials> {
-	public static var credentials: Self { Self(account: "backend") }
-}
-
-extension KeychainItem<PushIdentity> {
-	public static var pushIdentity: Self { Self(account: "push") }
 }

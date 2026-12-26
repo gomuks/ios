@@ -10,7 +10,8 @@ final class SharedContent {
 	private(set) var attachments: [Attachment] = []
 	private(set) var isLoading = true
 	private(set) var error: String?
-	private var isEncrypted: Bool?
+	/// Where the attachments have been uploaded for.
+	private var uploadTarget: (backendID: BackendID, isEncrypted: Bool)?
 
 	/// Uploaded files that can be sent, or nil if some haven't been uploaded yet.
 	var uploads: [JSONValue]? {
@@ -57,34 +58,34 @@ final class SharedContent {
 		}
 	}
 
-	func upload(to target: ShareTarget, with connection: BackendConnection) async throws {
+	func upload(to destination: ShareDestination) async throws {
 		guard !attachments.isEmpty else {
 			return
 		}
-		let encrypt = try await connection.isEncrypted(target)
+		let encrypt = try await destination.connection.isEncrypted(destination.target)
 		for attachment in attachments {
 			if case .failed = attachment.state {
 				attachment.options?.encrypt = encrypt
-				attachment.upload(with: connection)
-			} else if isEncrypted != encrypt {
+				attachment.upload(with: destination.connection)
+			} else if uploadTarget.map({ $0 != (destination.backendID, encrypt) }) ?? true {
 				attachment.cancel()
 				attachment.options?.encrypt = encrypt
-				attachment.upload(with: connection)
+				attachment.upload(with: destination.connection)
 			}
 		}
-		isEncrypted = encrypt
+		uploadTarget = (destination.backendID, encrypt)
 	}
 
-	func send(to target: ShareTarget, with connection: BackendConnection) async throws {
+	func send(to destination: ShareDestination) async throws {
 		guard let uploads else {
 			return
 		}
 		guard !uploads.isEmpty else {
-			try await connection.send(text, to: target)
+			try await destination.connection.send(text, to: destination.target)
 			return
 		}
 		for upload in uploads {
-			try await connection.send(text, content: upload, to: target)
+			try await destination.connection.send(text, content: upload, to: destination.target)
 			// If sending fails, trying again must not resend the files that were already sent.
 			attachments.removeFirst().discard()
 			text = ""

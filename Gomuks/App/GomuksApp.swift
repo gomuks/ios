@@ -6,25 +6,26 @@ struct GomuksApp: App {
 	@UIApplicationDelegateAdaptor private var delegate: AppDelegate
 	@Environment(\.scenePhase) private var scenePhase
 
-	private var account: Account { delegate.account }
+	private var sessions: SessionManager { delegate.sessions }
 
 	var body: some Scene {
 		WindowGroup {
 			Group {
-				if let session = account.session {
+				if let session = sessions.current {
 					MainView(session: session)
-						.id(ObjectIdentifier(session))
 						.environment(session)
 						.environment(session.client)
+						// Views that are being closed after switching backends must keep the environment they had.
+						.id(ObjectIdentifier(session))
 				} else {
 					LoginView()
 				}
 			}
-			.environment(account)
-			.onOpenURL { account.session?.open($0) }
+			.environment(sessions)
+			.onOpenURL { sessions.current?.open($0) }
 		}
 		.onChange(of: scenePhase, initial: true) { _, phase in
-			account.session?.scenePhaseChanged(to: phase)
+			sessions.scenePhaseChanged(to: phase)
 		}
 	}
 }

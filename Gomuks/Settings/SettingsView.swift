@@ -2,9 +2,10 @@ import GomuksKit
 import SwiftUI
 
 struct SettingsView: View {
-	@Environment(Account.self) private var account
+	@Environment(SessionManager.self) private var sessions
 	@Environment(Session.self) private var session
-	@State private var isConfirmingLogout = false
+	@State private var backendDetails: BackendID?
+	@State private var isAddingBackend = false
 
 	private var client: Client { session.client }
 
@@ -23,6 +24,7 @@ struct SettingsView: View {
 					}
 				}
 			}
+			BackendList(details: $backendDetails, isAdding: $isAddingBackend)
 			Section("Preferences") {
 				NavigationLink("Account preferences") { PreferenceList(level: .account) }
 				NavigationLink("Device preferences") { PreferenceList(level: .device) }
@@ -34,9 +36,9 @@ struct SettingsView: View {
 				}
 			}
 			Section("Connection") {
-				LabeledContent("Backend", value: client.connection.server.absoluteString)
+				LabeledContent("Backend", value: sessions.backend(session.id)?.address ?? "")
 				LabeledContent("Homeserver", value: client.state?.homeserverURL ?? "")
-				LabeledContent("Status", value: status)
+				LabeledContent("Status", value: client.statusDescription)
 				Button("Reconnect") { client.reconnect() }
 			}
 			if client.preferences.bool(.lowBandwidth) {
@@ -48,37 +50,20 @@ struct SettingsView: View {
 			Section("Advanced") {
 				NavigationLink("Account data", value: Panel.accountData(roomID: nil))
 			}
-			Section {
-				Button("Log out of gomuks backend", role: .destructive) { isConfirmingLogout = true }
-					.confirmationDialog(
-						"Log out of gomuks backend?", isPresented: $isConfirmingLogout, titleVisibility: .visible
-					) {
-						Button("Log out of backend", role: .destructive) { Task { await account.logOut() } }
-					} message: {
-						Text("This app will forget the backend's address and password. The backend will stay logged into Matrix.")
-					}
-			} footer: {
-				Text("Only disconnects this app. The backend stays logged into Matrix.")
-			}
+			RemoveBackendSection(id: session.id)
 		}
 		.navigationTitle("Settings")
+		.navigationDestination(item: $backendDetails) { BackendSettingsView(id: $0) }
+		.sheet(isPresented: $isAddingBackend) { LoginView(isAdding: true) }
 	}
 
 	private var notificationStatus: String {
-		switch account.push.status {
+		switch sessions.push.status(for: session.id) {
 		case .disabled: "Disabled"
 		case .connecting: "Connecting"
 		case .denied: "Not allowed"
 		case .enabled: "Enabled"
 		case .failed(let error): error
-		}
-	}
-
-	private var status: String {
-		switch client.status {
-		case .connecting: "Connecting"
-		case .connected: client.syncStatus?.error ?? (client.isInitialized ? "Connected" : "Loading")
-		case .disconnected(let error, _), .failed(let error): error
 		}
 	}
 }

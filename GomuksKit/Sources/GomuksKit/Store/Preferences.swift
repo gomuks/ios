@@ -185,7 +185,8 @@ public final class PreferenceStore {
 	@ObservationIgnored private var loadedRooms: Set<String> = []
 
 	private static let globalKey = "global_prefs"
-	private static func roomKey(_ roomID: String) -> String { "prefs-\(roomID)" }
+	private static let roomKeyPrefix = "prefs-"
+	private static func roomKey(_ roomID: String) -> String { roomKeyPrefix + roomID }
 	private static let accountKey = "account_prefs"
 	private static let roomAccountKey = "room_account_prefs"
 
@@ -229,6 +230,12 @@ public final class PreferenceStore {
 		defaults.removeObject(forKey: Self.accountKey)
 		defaults.removeObject(forKey: Self.roomAccountKey)
 		revision += 1
+	}
+
+	static func deleteDevicePreferences(from defaults: UserDefaults) {
+		for key in defaults.dictionaryRepresentation().keys where key == globalKey || key.hasPrefix(roomKeyPrefix) {
+			defaults.removeObject(forKey: key)
+		}
 	}
 
 	public func content(at level: PreferenceLevel, roomID: String? = nil) -> JSONValue {

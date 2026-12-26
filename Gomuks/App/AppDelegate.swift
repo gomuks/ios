@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 		static let markRead = "mark-read"
 	}
 
-	let account = Account()
+	let sessions = SessionManager()
 
 	func application(
 		_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
@@ -39,26 +39,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 	}
 
 	func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
-		Task { await account.push.register(token: token, client: account.session?.client) }
+		Task { await sessions.push.register(token: token) }
 	}
 
 	func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
-		account.push.registrationFailed(error)
+		sessions.push.registrationFailed(error)
 	}
 
 	/// Handles pushes sent when messages are read on another device.
 	func application(
 		_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
 	) async -> UIBackgroundFetchResult {
-		guard let key = KeychainItem.pushIdentity.load()?.key else {
-			return .failed
-		}
 		do {
-			let payload = try PushPayload(userInfo: userInfo, key: key)
-			await MessageNotification.removeDismissed(by: payload)
-			if let unreadCount = payload.unreadCount {
-				try await UNUserNotificationCenter.current().setBadgeCount(unreadCount)
-			}
+			try await sessions.handleBackgroundPush(userInfo)
 			return .newData
 		} catch {
 			log.error("Failed to handle background push: \(error)")
@@ -67,7 +60,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 	}
 
 	private func perform(_ action: String, on notification: MessageNotification, text: String?) async {
-		guard let session = account.session else {
+		guard let session = sessions.session(for: notification.backendID) else {
 			return
 		}
 		do {
@@ -80,12 +73,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 			case Action.markRead:
 				try await session.client.markRead(notification)
 			case UNNotificationDefaultActionIdentifier:
+				sessions.select(notification.backendID)
 				session.open(notification)
 				return
 			default:
 				return
 			}
-			await MessageNotification.removeDelivered { $0.roomID == notification.roomID }
+			await MessageNotification.removeDelivered(from: notification.backendID) { $0.roomID == notification.roomID }
 		} catch {
 			log.error("Failed to perform notification action \(action): \(error)")
 			if action == Action.reply {
@@ -101,7 +95,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 		content.body = text
 		content.sound = .default
 		content.userInfo = notification.userInfo
-		content.threadIdentifier = notification.roomID
+		content.threadIdentifier = notification.room.conversationID
 		content.categoryIdentifier = MessageNotification.category
 		try? await UNUserNotificationCenter.current()
 			.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
@@ -115,8 +109,8 @@ extension AppDelegate: @MainActor UNUserNotificationCenterDelegate {
 		withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
 	) {
 		let content = notification.request.content
-		let roomID = MessageNotification(userInfo: content.userInfo)?.roomID
-		if let roomID, roomID == account.session?.selectedRoomID, UIApplication.shared.applicationState == .active {
+		let room = MessageNotification(userInfo: content.userInfo)?.room
+		if let room, room == sessions.current?.selectedRoom, UIApplication.shared.applicationState == .active {
 			completionHandler([])
 		} else {
 			completionHandler(content.interruptionLevel == .passive ? [.list, .badge] : [.banner, .list, .sound, .badge])

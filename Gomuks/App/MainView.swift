@@ -3,28 +3,22 @@ import SwiftUI
 
 struct MainView: View {
 	@Bindable var session: Session
-	@Environment(Account.self) private var account
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
-	@State private var compactColumn = NavigationSplitViewColumn.content
+	@State private var compactColumn: NavigationSplitViewColumn
 
 	private var client: Client { session.client }
+
+	init(session: Session) {
+		self.session = session
+		// The room is already selected when switching back to another backend or opening it from a notification.
+		_compactColumn = State(initialValue: session.selectedRoomID == nil ? .content : .detail)
+	}
 
 	var body: some View {
 		if let state = client.state, state.isInitialized, !(state.isLoggedIn && state.isVerified) {
 			LoginIncompleteView(isLoggedIn: state.isLoggedIn)
 		} else {
 			splitView
-				.onChange(of: client.isInitialized, initial: true) { _, isInitialized in
-					if isInitialized {
-						ShareSuggestions.save(client.store.roomList)
-						Task { await account.connected() }
-					}
-				}
-				.onChange(of: UnreadNotifications(client), initial: true) { _, unread in
-					if let unread {
-						Task { await account.push.update(unread) }
-					}
-				}
 		}
 	}
 
@@ -93,7 +87,7 @@ private struct SessionAlert: ViewModifier {
 }
 
 private struct LoginIncompleteView: View {
-	@Environment(Account.self) private var account
+	@Environment(SessionManager.self) private var sessions
 	@Environment(Client.self) private var client
 	let isLoggedIn: Bool
 
@@ -109,10 +103,15 @@ private struct LoginIncompleteView: View {
 				Finish the setup in gomuks web, then come back here.
 				""")
 		} actions: {
-			Link("Open gomuks web", destination: client.connection.server)
-				.buttonStyle(.glassProminent)
+			if let address = client.connection.webAddress {
+				Link("Open gomuks web", destination: address)
+					.buttonStyle(.glassProminent)
+			}
+			if sessions.backends.count > 1 {
+				Menu("Switch backend") { BackendPicker() }
+			}
 			Button("Log out of gomuks backend") {
-				Task { await account.logOut() }
+				Task { await sessions.remove(client.storage.id) }
 			}
 		}
 	}

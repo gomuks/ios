@@ -2,10 +2,14 @@ import GomuksKit
 import SwiftUI
 
 struct LoginView: View {
-	@Environment(Account.self) private var account
+	/// Whether the login screen is shown for adding another backend.
+	var isAdding = false
+	@Environment(SessionManager.self) private var sessions
+	@Environment(\.dismiss) private var dismiss
 	@State private var server = ""
 	@State private var username = ""
 	@State private var password = ""
+	@State private var connectionMode = BackendProfile.ConnectionMode.eager
 	@State private var errorMessage: String?
 	@State private var isLoggingIn = false
 	@FocusState private var focus: Field?
@@ -52,6 +56,13 @@ struct LoginView: View {
 				} footer: {
 					Text("Use the address and login details of your gomuks backend, not your Matrix account.")
 				}
+				if isAdding {
+					Section {
+						StayConnectedToggle(mode: $connectionMode)
+					} footer: {
+						StayConnectedToggle.explanation
+					}
+				}
 				if let errorMessage {
 					Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
 						.foregroundStyle(.red)
@@ -59,6 +70,14 @@ struct LoginView: View {
 			}
 			.textInputAutocapitalization(.never)
 			.autocorrectionDisabled()
+			.toolbar {
+				if isAdding {
+					ToolbarItem(placement: .cancellationAction) {
+						Button(role: .close) { dismiss() }
+					}
+				}
+			}
+			.interactiveDismissDisabled(isLoggingIn)
 			.safeAreaInset(edge: .bottom) {
 				Button(action: logIn) {
 					Group {
@@ -92,7 +111,9 @@ struct LoginView: View {
 		Task {
 			defer { isLoggingIn = false }
 			do {
-				try await account.logIn(server: url, username: username, password: password)
+				try await sessions.add(
+					server: url, username: username, password: password, connectionMode: connectionMode
+				)
 			} catch {
 				errorMessage = error.localizedDescription
 			}

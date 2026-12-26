@@ -49,35 +49,40 @@ private final class Delivery: @unchecked Sendable {
 
 	func process() async {
 		defer { finish() }
-		guard let key = KeychainItem.pushIdentity.load()?.key else {
-			log.error("No push encryption key found")
-			return
-		}
+		let registry = BackendRegistry()
+		let backend: BackendProfile
 		let payload: PushPayload
 		do {
-			payload = try PushPayload(userInfo: content.userInfo, key: key)
+			(backend, payload) = try registry.decryptPush(content.userInfo)
 		} catch {
 			log.error("Failed to decrypt push: \(error)")
 			return
 		}
-		await MessageNotification.removeDismissed(by: payload)
+		await MessageNotification.removeDismissed(by: payload, from: backend.id)
+		let storage = BackendStorage(backend.id)
+		if let unreadCount = payload.unreadCount {
+			storage.unreadCount.save(unreadCount)
+		}
 		guard let message = payload.message, let content = content.mutableCopy() as? UNMutableNotificationContent else {
 			return
 		}
 		content.title = message.sender.name
 		content.subtitle = message.isDM ? "" : message.roomName
 		content.body = message.text
-		content.badge = payload.unreadCount.map(NSNumber.init(value:))
+		content.badge = payload.unreadCount.map { _ in NSNumber(value: registry.totalUnread()) }
 		content.sound = message.hasSound ? .default : nil
 		content.interruptionLevel = message.hasSound ? .active : .passive
-		content.threadIdentifier = message.roomID
+		let notification = MessageNotification(message, backendID: backend.id)
+		content.threadIdentifier = notification.room.conversationID
 		content.categoryIdentifier = MessageNotification.category
-		content.userInfo = MessageNotification(message).userInfo
+		content.userInfo = notification.userInfo
 		update(content)
 
-		let intent = await makeIntent(message, avatars: AvatarLoader(authToken: payload.imageAuthToken))
+		let avatars = AvatarLoader(storage: storage, authToken: payload.imageAuthToken)
+		let intent = await makeIntent(message, in: notification.room, avatars: avatars)
 		let interaction = INInteraction(intent: intent, response: nil)
 		interaction.direction = .incoming
+		interaction.groupIdentifier = backend.id.rawValue
 		do {
 			try await interaction.donate()
 			update(try content.updating(from: intent))
@@ -86,7 +91,9 @@ private final class Delivery: @unchecked Sendable {
 		}
 	}
 
-	private func makeIntent(_ message: PushPayload.Message, avatars: AvatarLoader) async -> INSendMessageIntent {
+	private func makeIntent(
+		_ message: PushPayload.Message, in room: RoomReference, avatars: AvatarLoader
+	) async -> INSendMessageIntent {
 		async let senderAvatar = avatars.load(message.sender.avatar)
 		async let roomAvatar = message.isDM ? nil : avatars.load(message.roomAvatar)
 		let sender = person(message.sender, image: await senderAvatar)
@@ -97,7 +104,7 @@ private final class Delivery: @unchecked Sendable {
 			outgoingMessageType: .outgoingMessageText,
 			content: message.text,
 			speakableGroupName: message.isDM ? nil : INSpeakableString(spokenPhrase: message.roomName),
-			conversationIdentifier: message.roomID,
+			conversationIdentifier: room.conversationID,
 			serviceName: nil,
 			sender: sender,
 			attachments: nil
@@ -122,12 +129,13 @@ private final class Delivery: @unchecked Sendable {
 }
 
 private struct AvatarLoader {
-	private static let directory = URL.cachesDirectory.appending(path: "avatars")
+	private let directory: URL
+	private let connection: RemoteConnection?
+	private let authToken: String?
 
-	private let connection = KeychainItem.credentials.load().map { BackendConnection(credentials: $0) }
-	let authToken: String?
-
-	init(authToken: String?) {
+	init(storage: BackendStorage, authToken: String?) {
+		directory = storage.cachesDirectory("avatars")
+		connection = storage.credentials.load().map { RemoteConnection(credentials: $0) }
 		self.authToken = authToken
 	}
 
@@ -137,7 +145,7 @@ private struct AvatarLoader {
 			return nil
 		}
 		let name = SHA256.hash(data: Data(uri.string.utf8)).map { String(format: "%02x", $0) }.joined()
-		let file = Self.directory.appending(path: name)
+		let file = directory.appending(path: name)
 		if let cached = try? Data(contentsOf: file) {
 			return INImage(imageData: cached)
 		}
@@ -150,7 +158,7 @@ private struct AvatarLoader {
 				log.error("Got unusable avatar with HTTP status \(response.statusCode)")
 				return nil
 			}
-			try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+			try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 			try png.write(to: file)
 			return INImage(imageData: png)
 		} catch {

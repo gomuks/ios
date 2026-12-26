@@ -37,7 +37,7 @@ struct NetworkTests {
 
 	@Test func encodesQueryParameters() throws {
 		let server = try #require(URL(string: "https://example.com/prefix"))
-		let connection = BackendConnection(credentials: Credentials(server: server, username: "", password: ""))
+		let connection = RemoteConnection(credentials: Credentials(server: server, username: "", password: ""))
 		let url = connection.url("upload", query: ["encode_to": "audio/ogg; codecs=opus", "filename": "a+b & c.png"])
 		#expect(url.absoluteString == """
 			https://example.com/prefix/_gomuks/upload?encode_to=audio%2Fogg%3B%20codecs%3Dopus&filename=a%2Bb%20%26%20c%2Epng
