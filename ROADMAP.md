@@ -6,13 +6,11 @@ Features that are missing from the app, roughly in order of importance within ea
 ### Rooms and spaces
 * [ ] Creating rooms and spaces. Only DMs can be created.
 * [ ] Upgrading rooms (`/upgraderoom`), which depends on creating rooms.
-* [ ] Editing the room name, avatar, topic, join rules and history visibility.
 * [ ] Browsing all rooms in a space, joining them, and adding or removing rooms.
 
 ### Composer
 * [ ] Sending multiple files at once as a gallery.
-* [ ] Reply options: replying without a ping, starting a thread from a reply and replying within a thread.
-* [ ] Turning off the `@room` ping. Any message containing `@room` currently pings if the sender is allowed to.
+* [ ] Reply options: starting a thread from a reply and replying within a thread.
 * [ ] Upload options: renaming, resizing, re-encoding, sending as a file and marking as a spoiler.
 * [ ] Autocompleting rooms with `#`.
 
@@ -41,7 +39,6 @@ Browser-specific settings like custom CSS, favicons and window titles are left o
 ## Missing compared to other iOS messaging apps
 
 ### Messages
-* [ ] Selecting a part of a message. Only whole messages can be copied.
 * [ ] Forwarding messages.
 * [ ] An unread divider and jumping to the first unread message.
 * [ ] Playback speed for voice messages, and using the earpiece when the phone is held to the ear.
