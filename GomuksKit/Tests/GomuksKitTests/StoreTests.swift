@@ -243,6 +243,52 @@ struct StoreTests {
 		#expect(room.viaServers(ownUserID: "@me:example.com") == ["example.com", "small.com", "big.com"])
 	}
 
+	@Test func usesPreviousNameOfLeftButNotBannedUsers() throws {
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 1)]]])
+		let room = try #require(store.rooms["!a"])
+		func member(_ rowID: Int, _ membership: String) throws -> Event {
+			let event = try #require(Event(event(rowID, "", [
+				"type": .string(EventType.member), "state_key": "@you:example.com", "sender": "@mod:example.com",
+				"content": ["membership": .string(membership)],
+				"unsigned": ["prev_content": ["membership": "join", "displayname": "Spam", "avatar_url": "mxc://a/b"]],
+			])))
+			room.applyFullState([event], includesMembers: true)
+			return event
+		}
+		let left = try member(1, "leave")
+		#expect(room.displayName("@you:example.com") == "Spam")
+		#expect(StateDescription(left, in: room)?.text == "mod kicked Spam")
+		let banned = try member(2, "ban")
+		#expect(room.member("@you:example.com") == MemberProfile(membership: "ban"))
+		#expect(StateDescription(banned, in: room)?.text == "mod banned you")
+	}
+
+	@Test func onlyTrustsRedactionReasonsFromModerators() throws {
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 1)]]])
+		let room = try #require(store.rooms["!a"])
+		func reason(_ text: String, from sender: String, _ extra: [String: JSONValue] = [:]) throws -> RedactionReason? {
+			RedactionReason(try #require(Event(event(2, "", [
+				"type": .string(EventType.redaction), "sender": .string(sender), "content": ["reason": .string(text)],
+			].merging(extra) { $1 }))), in: room)
+		}
+		#expect(try reason("spam", from: "@admin:example.com")?.isTrusted == false)
+		room.applyFullState([try #require(Event(event(1, "", [
+			"type": .string(EventType.powerLevels), "state_key": "",
+			"content": ["users": ["@admin:example.com": 100, "@mod:example.com": 50]],
+		])))], includesMembers: false)
+		#expect(try reason("spam", from: "@admin:example.com")?.isTrusted == true)
+		#expect(try reason("spam", from: "@mod:example.com")?.isTrusted == false)
+		#expect(try reason("spam", from: "@you:example.com")?.isTrusted == false)
+		#expect(try reason("spam", from: "@you:example.com", ["redacted_by": "$3"]) == nil)
+		#expect(try reason(" \n ", from: "@you:example.com") == nil)
+		#expect(try reason("a\n\n\nb", from: "@you:example.com")?.text == "a b")
+		let long = String(repeating: "a", count: 120)
+		#expect(try reason(long, from: "@you:example.com")?.text == long)
+		#expect(try reason(long + "a", from: "@you:example.com")?.text == long.prefix(100) + "[…]")
+		let combining = "a" + String(repeating: "\u{301}", count: 500)
+		#expect(try reason(combining, from: "@you:example.com")?.text.unicodeScalars.count == 103)
+	}
+
 	@Test func findsChangedRoomDetails() throws {
 		sync(["rooms": ["!a": ["meta": meta("!a", name: "Generated", timestamp: 1)]]])
 		let room = try #require(store.rooms["!a"])

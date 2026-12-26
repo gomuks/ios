@@ -57,7 +57,9 @@ public struct StateDescription {
 	) -> (text: String, avatars: [String]) {
 		let new = MemberProfile(event.content)
 		let old = event.previousContent.map(MemberProfile.init)
-		let target = MatrixID.displayName(targetID, new.displayName == nil ? old : new)
+		// Bans may intentionally remove the name of the user.
+		let usesOldName = new.displayName == nil && new.membership != "ban"
+		let target = MatrixID.displayName(targetID, usesOldName ? old : new)
 		let isSelf = event.sender == targetID
 		var description: String
 		var includesSender = true
