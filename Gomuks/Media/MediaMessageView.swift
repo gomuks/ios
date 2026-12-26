@@ -59,8 +59,8 @@ struct VisualMediaView: View {
 	var body: some View {
 		Button(action: tapped) {
 			ZStack {
-				BlurhashView(hash: media.blurhash)
 				if isHidden {
+					BlurhashView(hash: media.blurhash)
 					hiddenOverlay
 				} else {
 					content
@@ -109,23 +109,29 @@ struct VisualMediaView: View {
 	@ViewBuilder
 	private var content: some View {
 		if shouldPlayGIF, let uri = media.uri {
+			BlurhashView(hash: media.blurhash)
 			LoopingVideo(url: session.client.playableMediaURL(uri, isEncrypted: media.isEncrypted)) {
 				gifFailed = true
 			}
 		} else if let imageRequest {
 			RemoteImage(request: imageRequest) { error in
-				if let error {
-					VStack {
-						Image(systemName: "photo.badge.exclamationmark").font(.title2)
-						Text(error.localizedDescription).font(.caption)
+				ZStack {
+					BlurhashView(hash: media.blurhash)
+					if let error {
+						VStack {
+							Image(systemName: "photo.badge.exclamationmark").font(.title2)
+							Text(error.localizedDescription).font(.caption)
+						}
+						.foregroundStyle(.secondary)
+						.padding(8)
+					} else {
+						ProgressView()
 					}
-					.foregroundStyle(.secondary)
-					.padding(8)
-				} else {
-					ProgressView()
 				}
 			}
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
+		} else {
+			BlurhashView(hash: media.blurhash)
 		}
 		if media.kind == .video, !shouldPlayGIF {
 			Group {
