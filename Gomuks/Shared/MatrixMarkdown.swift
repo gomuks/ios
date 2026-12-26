@@ -12,9 +12,14 @@ enum MatrixMarkdown {
 		}
 	}
 
-	static func mention(_ userID: String, name: String) -> String {
-		let encoded = userID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? userID
-		return "[\(escape(name))](https://matrix.to/#/\(encoded)) "
+	/// A link to a user, room ID or room alias.
+	static func mention(_ identifier: String, name: String, via: [String] = []) -> String {
+		let query = via.isEmpty ? "" : "?" + via.map { "via=\(encode($0))" }.joined(separator: "&")
+		return "[\(escape(name))](https://matrix.to/#/\(encode(identifier))\(query)) "
+	}
+
+	private static func encode(_ text: String) -> String {
+		text.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? text
 	}
 
 	static func customEmoji(_ shortcode: String, url: String) -> String {

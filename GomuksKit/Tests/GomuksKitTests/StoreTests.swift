@@ -308,6 +308,27 @@ struct StoreTests {
 		#expect(store.roomList.first?.previewSenderName == "Yolanda")
 	}
 
+	@Test func findsRoomsToMention() {
+		sync(["rooms": [
+			"!old": ["meta": meta("!old", name: "Cats", timestamp: 9, ["tombstone": [:]])],
+			"!a": ["meta": meta("!a", name: "Cats", timestamp: 1)],
+			"!b": ["meta": meta("!b", name: "Cät pictures", timestamp: 2)],
+			"!c": ["meta": meta("!c", name: "All cats", timestamp: 3)],
+			"!space": ["meta": meta("!space", name: "Pets", timestamp: 0, [
+				"canonical_alias": "#cats:example.com", "creation_content": ["type": "m.space"],
+			])],
+			"!dm": ["meta": meta("!dm", name: "Alice", timestamp: 4, ["dm_user_id": "@cathy:example.com"])],
+		]])
+		func matches(_ query: String) -> [String] {
+			store.roomsToMention(matching: query).map(\.roomID)
+		}
+		#expect(matches("cat") == ["!b", "!a", "!c", "!space", "!dm"])
+		#expect(matches("cats:example") == ["!space"])
+		#expect(matches("#").isEmpty)
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "Dogs", timestamp: 1)]]])
+		#expect(matches("dogs") == ["!a"])
+	}
+
 	@Test func hidesReplacedRoomsOnlyWithValidPredecessor() {
 		sync(["rooms": ["!old": ["meta": meta("!old", name: "Old", timestamp: 1, ["tombstone": ["replacement_room": "!new"]])]]])
 		#expect(store.roomList.map(\.roomID) == ["!old"])

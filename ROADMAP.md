@@ -10,7 +10,6 @@ Features that are missing from the app, roughly in order of importance within ea
 ### Composer
 * [ ] Sending multiple files at once as a gallery.
 * [ ] Reply options: starting a thread from a reply and replying within a thread.
-* [ ] Autocompleting rooms with `#`.
 
 ### Messages and search
 * [ ] Searching all rooms, limiting by date and including deleted messages. Only the current room can be searched.

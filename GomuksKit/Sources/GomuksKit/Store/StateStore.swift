@@ -57,6 +57,26 @@ public final class StateStore {
 		}
 	}
 
+	/// Joined rooms and spaces with a matching name, alias or direct chat user. The earliest matches in the text and the
+	/// most recently active rooms are first.
+	public func roomsToMention(matching query: String) -> [RoomStore] {
+		_ = roomsRevision
+		let query = query.searchable
+		guard !query.isEmpty else {
+			return []
+		}
+		return rooms.values
+			.compactMap { room -> (room: RoomStore, matchIndex: Int, timestamp: Int)? in
+				let text = room.searchString
+				guard let match = text.range(of: query, options: .literal), !room.meta.isTombstoned else {
+					return nil
+				}
+				return (room, match.lowerBound.utf16Offset(in: text), room.meta.sortingTimestamp)
+			}
+			.sorted { ($0.matchIndex, $1.timestamp, $0.room.roomID) < ($1.matchIndex, $0.timestamp, $1.room.roomID) }
+			.map(\.room)
+	}
+
 	public func unreadCounts(_ filter: RoomFilter) -> UnreadCounts {
 		unreadCounts[filter] ?? UnreadCounts()
 	}

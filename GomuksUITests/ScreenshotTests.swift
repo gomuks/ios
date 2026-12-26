@@ -131,6 +131,29 @@ final class ScreenshotTests: XCTestCase {
 		sleep(3)
 	}
 
+	func testRoomMention() throws {
+		try openRoom()
+		let name = try XCTUnwrap(environment["GOMUKS_ROOM_NAME"])
+		let composer = app.textViews["composer"]
+		composer.tap()
+		let prefix = "UI test \(Int(Date.now.timeIntervalSince1970))"
+		composer.typeText("\(prefix) #\(name.filter { !$0.isWhitespace })")
+		let suggestion = app.buttons[name].firstMatch
+		XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("room-suggestions")
+		app.buttons.matching(identifier: name).allElementsBoundByIndex.last?.tap()
+		let draft = try XCTUnwrap(composer.value as? String)
+		XCTAssertTrue(draft.hasPrefix("\(prefix) ["))
+		XCTAssertTrue(draft.contains("](https://matrix.to/#/"))
+		app.buttons["send"].tap()
+		let sent = app.collectionViews["timeline"].descendants(matching: .any)
+			.matching(NSPredicate(format: "label CONTAINS %@", prefix)).firstMatch
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		sleep(3)
+		screenshot("room-mention")
+	}
+
 	func testInteraction() throws {
 		try openRoom()
 		let timeline = app.collectionViews["timeline"]

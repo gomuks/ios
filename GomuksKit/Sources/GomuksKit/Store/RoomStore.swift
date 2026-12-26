@@ -53,6 +53,7 @@ public final class RoomStore: Identifiable {
 	@ObservationIgnored private var receiptsByUser: [String: Receipt] = [:]
 	@ObservationIgnored private var memberCache: [RoomMember]?
 	@ObservationIgnored private var viaServerCache: [String]?
+	@ObservationIgnored private(set) lazy var searchString = makeSearchString()
 	@ObservationIgnored private var nextRevision = 1
 	public internal(set) var isStateLoaded = false
 	@ObservationIgnored var stateLoadTask: Task<Void, any Error>?
@@ -67,6 +68,10 @@ public final class RoomStore: Identifiable {
 	init(meta: RoomMeta) {
 		roomID = meta.roomID
 		self.meta = meta
+	}
+
+	private func makeSearchString() -> String {
+		"\(meta.name ?? "")\(meta.canonicalAlias ?? "")\(meta.dmUserID ?? "")".searchable
 	}
 
 	// MARK: Reading
@@ -224,6 +229,7 @@ public final class RoomStore: Identifiable {
 	func applySync(_ sync: SyncRoom) {
 		if let newMeta = sync.meta, newMeta != meta {
 			meta = newMeta
+			searchString = makeSearchString()
 		}
 		if !sync.accountData.isEmpty {
 			accountData.merge(sync.accountData) { _, new in new }

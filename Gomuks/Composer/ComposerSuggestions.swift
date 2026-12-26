@@ -1,7 +1,7 @@
 import GomuksKit
 import SwiftUI
 
-/// Suggests commands, or users and emoji based on the last word in the composer.
+/// Suggests commands, or users, rooms and emoji based on the last word in the composer.
 struct ComposerSuggestions: View {
 	let context: RoomContext
 	@Environment(Session.self) private var session
@@ -9,11 +9,13 @@ struct ComposerSuggestions: View {
 
 	private enum Suggestion: Identifiable {
 		case user(RoomMember)
+		case room(RoomStore)
 		case emoji(Emoji)
 
 		var id: String {
 			switch self {
 			case .user(let member): member.userID
+			case .room(let room): room.roomID
 			case .emoji(let emoji): emoji.key
 			}
 		}
@@ -28,6 +30,8 @@ struct ComposerSuggestions: View {
 		switch lastWord.first {
 		case "@":
 			return members.matching(query).prefix(8).map(Suggestion.user)
+		case "#" where query.count >= 2:
+			return session.store.roomsToMention(matching: query).prefix(8).map(Suggestion.room)
 		case ":" where query.count >= 2 && !query.contains(":"):
 			let searchable = query.searchable
 			guard !searchable.isEmpty else {
@@ -91,6 +95,9 @@ struct ComposerSuggestions: View {
 			case .user(let member):
 				AvatarView(userID: member.userID, profile: member.profile, size: 22)
 				Text(member.displayName).lineLimit(1)
+			case .room(let room):
+				AvatarView(room: room.meta, size: 22)
+				Text(room.meta.name ?? room.roomID).lineLimit(1)
 			case .emoji(let emoji):
 				EmojiView(emoji: emoji, size: 20)
 				Text(":\(emoji.name):").lineLimit(1)
@@ -117,11 +124,24 @@ struct ComposerSuggestions: View {
 		case .user(let member):
 			draft += context.command == nil
 				? MatrixMarkdown.mention(member.userID, name: member.displayName) : "\(member.userID) "
+		case .room(let room):
+			draft += roomMention(room)
 		case .emoji(let emoji):
 			draft += emoji.customURI == nil ? emoji.key : MatrixMarkdown.customEmoji(emoji.name, url: emoji.key)
 			draft += " "
 		}
 		context.draft = draft
+	}
+
+	private func roomMention(_ room: RoomStore) -> String {
+		let alias = room.meta.canonicalAlias
+		let via = alias == nil ? room.viaServers(ownUserID: session.client.userID) : []
+		guard context.command == nil else {
+			return "\(alias ?? MatrixURI.matrixTo(room.roomID, via: via)?.absoluteString ?? room.roomID) "
+		}
+		return MatrixMarkdown.mention(
+			alias ?? room.roomID, name: alias ?? room.meta.name ?? room.roomID, via: via
+		)
 	}
 }
 
