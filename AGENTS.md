@@ -21,6 +21,12 @@ Don't work around backend bugs or missing backend features in the app without as
 xcodebuild build -project Gomuks.xcodeproj -scheme Gomuks \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 
+# Tests for views, need a simulator but no backend
+xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -parallel-testing-enabled NO -collect-test-diagnostics never \
+  -only-testing:GomuksTests
+
 # One UI test, needs the environment variables listed in the README
 xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
@@ -97,6 +103,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * `RoomListView` keeps showing old rooms while scrolling or covered by another screen, as updating it causes stutters.
 * Build backend URLs with `BackendConnection.url(_:query:)`. Go drops query parameters with an unencoded `;`, which
   `URLComponents` doesn't escape.
+* The main thread only has 1 MB of stack on devices, but 8 MB in the simulator. `Text` values and views are resolved
+  recursively, so nesting them based on message content can crash. `MessageLimitTests` covers this with a limited stack.
 * Media players can't use the auth cookie, so they need the URL from `playableMediaURL`.
 * `xcrun simctl push` displays notifications without running the service extension, so changes to it have to be tested
   with real pushes. Notification permission isn't requested when logging in with the UI test environment variables.

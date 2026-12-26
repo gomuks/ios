@@ -12,6 +12,7 @@
 		A00000000000000000000043 /* GomuksNotifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A00000000000000000000044 /* GomuksNotifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A00000000000000000000051 /* GomuksKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000052 /* GomuksKit */; };
 		A00000000000000000000053 /* GomuksShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A00000000000000000000054 /* GomuksShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A00000000000000000000071 /* GomuksKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000072 /* GomuksKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -36,6 +37,13 @@
 			remoteGlobalIDString = A00000000000000000000050;
 			remoteInfo = GomuksShare;
 		};
+		A00000000000000000000073 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000010 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A00000000000000000000020;
+			remoteInfo = Gomuks;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -59,6 +67,7 @@
 		A0000000000000000000000B /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
 		A00000000000000000000044 /* GomuksNotifications.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GomuksNotifications.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000054 /* GomuksShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GomuksShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000000000000000000074 /* GomuksTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GomuksTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -124,6 +133,11 @@
 			path = GomuksShare;
 			sourceTree = "<group>";
 		};
+		A00000000000000000000075 /* GomuksTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = GomuksTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -158,6 +172,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A00000000000000000000076 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000000000000000000071 /* GomuksKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -168,6 +190,7 @@
 				A00000000000000000000007 /* Gomuks */,
 				A00000000000000000000048 /* GomuksNotifications */,
 				A00000000000000000000058 /* GomuksShare */,
+				A00000000000000000000075 /* GomuksTests */,
 				A00000000000000000000008 /* GomuksUITests */,
 				A0000000000000000000000A /* Products */,
 			);
@@ -182,6 +205,7 @@
 				A00000000000000000000004 /* Gomuks.app */,
 				A00000000000000000000044 /* GomuksNotifications.appex */,
 				A00000000000000000000054 /* GomuksShare.appex */,
+				A00000000000000000000074 /* GomuksTests.xctest */,
 				A00000000000000000000005 /* GomuksUITests.xctest */,
 			);
 			name = Products;
@@ -283,6 +307,30 @@
 			productReference = A00000000000000000000054 /* GomuksShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		A00000000000000000000070 /* GomuksTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A0000000000000000000007A /* Build configuration list for PBXNativeTarget "GomuksTests" */;
+			buildPhases = (
+				A00000000000000000000078 /* Sources */,
+				A00000000000000000000076 /* Frameworks */,
+				A00000000000000000000077 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A00000000000000000000079 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A00000000000000000000075 /* GomuksTests */,
+			);
+			name = GomuksTests;
+			packageProductDependencies = (
+				A00000000000000000000072 /* GomuksKit */,
+			);
+			productName = GomuksTests;
+			productReference = A00000000000000000000074 /* GomuksTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -293,6 +341,9 @@
 				LastSwiftUpdateCheck = 2700;
 				LastUpgradeCheck = 2730;
 				TargetAttributes = {
+					A00000000000000000000070 = {
+						TestTargetID = A00000000000000000000020;
+					};
 					A00000000000000000000030 = {
 						TestTargetID = A00000000000000000000020;
 					};
@@ -318,6 +369,7 @@
 				A00000000000000000000020 /* Gomuks */,
 				A00000000000000000000040 /* GomuksNotifications */,
 				A00000000000000000000050 /* GomuksShare */,
+				A00000000000000000000070 /* GomuksTests */,
 				A00000000000000000000030 /* GomuksUITests */,
 			);
 		};
@@ -346,6 +398,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A0000000000000000000005A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000000000000000000077 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -383,6 +442,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A00000000000000000000078 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -400,6 +466,11 @@
 			isa = PBXTargetDependency;
 			target = A00000000000000000000050 /* GomuksShare */;
 			targetProxy = A00000000000000000000055 /* PBXContainerItemProxy */;
+		};
+		A00000000000000000000079 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A00000000000000000000020 /* Gomuks */;
+			targetProxy = A00000000000000000000073 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -676,6 +747,30 @@
 			};
 			name = Release;
 		};
+		A0000000000000000000007B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.gomuks.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Gomuks.app/Gomuks";
+			};
+			name = Debug;
+		};
+		A0000000000000000000007C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = app.gomuks.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Gomuks.app/Gomuks";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -724,6 +819,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A0000000000000000000007A /* Build configuration list for PBXNativeTarget "GomuksTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A0000000000000000000007B /* Debug */,
+				A0000000000000000000007C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -743,6 +847,10 @@
 			productName = GomuksKit;
 		};
 		A00000000000000000000052 /* GomuksKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GomuksKit;
+		};
+		A00000000000000000000072 /* GomuksKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = GomuksKit;
 		};

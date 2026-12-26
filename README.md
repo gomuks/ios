@@ -41,6 +41,7 @@ and the following variables:
 * `Gomuks` is the app itself. It's mostly SwiftUI, with a flipped `UICollectionView` for the timeline.
 * `GomuksNotifications` is the notification service extension, which decrypts pushes before they're displayed.
 * `GomuksShare` is the share extension for sending text, links and files from other apps.
+* `GomuksTests` lays out messages at the size and nesting limits. It runs inside the app, but doesn't need a backend.
 * `GomuksUITests` walks through the app using a real backend and takes screenshots.
 
 ### UI tests
@@ -53,7 +54,8 @@ export TEST_RUNNER_GOMUKS_PASSWORD=password
 export TEST_RUNNER_GOMUKS_WRITE_ROOM='!room:example.com'
 export TEST_RUNNER_GOMUKS_ROOM_NAME='Test room'
 export TEST_RUNNER_GOMUKS_SCREENSHOT_DIR=/tmp/screenshots
-xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -only-testing:GomuksUITests
 ```
 
 Debug builds block all commands that change something outside `GOMUKS_WRITE_ROOM` when it's set.

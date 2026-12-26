@@ -32,6 +32,16 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A00000000000000000000070"
+               BuildableName = "GomuksTests.xctest"
+               BlueprintName = "GomuksTests"
+               ReferencedContainer = "container:Gomuks.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "A00000000000000000000030"
                BuildableName = "GomuksUITests.xctest"
                BlueprintName = "GomuksUITests"

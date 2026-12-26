@@ -10,6 +10,10 @@ final class Account {
 
 	init() {
 		#if DEBUG
+		// Unit tests run inside the app and shouldn't connect to a real backend.
+		guard ProcessInfo.processInfo.environment["XCTestBundlePath"] == nil else {
+			return
+		}
 		if let credentials = Self.debugCredentials {
 			session = Session(connection: Self.connect(credentials))
 			return
