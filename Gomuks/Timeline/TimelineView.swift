@@ -216,7 +216,7 @@ struct TimelineView: UIViewRepresentable {
 		func update(items newItems: [TimelineItem], isLoading: Bool, isLive: Bool) -> Bool {
 			let hasSwitched = isLive != self.isLive
 			self.isLive = isLive
-			if !isLive {
+			if isLoading || !isLive {
 				Task { loadVisibleEdges() }
 			}
 			let previous = items
