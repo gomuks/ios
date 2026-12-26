@@ -33,10 +33,8 @@ struct FileMessageView: View {
 				}
 			}
 			.multilineTextAlignment(.leading)
-			.padding(.vertical, 10)
-			.padding(.leading, 10)
-			.padding(.trailing, 16)
-			.background(.fill.tertiary, in: .rect(cornerRadius: 16))
+			.modifier(MessageCard(fill: AnyShapeStyle(.fill.tertiary), cornerRadius: 16))
+			.contentShape(.rect)
 		}
 		.buttonStyle(.plain)
 		.disabled(isDownloading || media.uri == nil)

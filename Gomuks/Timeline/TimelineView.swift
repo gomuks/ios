@@ -15,6 +15,7 @@ struct TimelineView: UIViewRepresentable {
 	/// Whether older messages should only be loaded after tapping a button.
 	var isPaused = false
 	var showsReceipts = true
+	var usesBubbles = false
 	let onReachStart: () -> Void
 	var onReachEnd: () -> Void = {}
 	var onContinue: () -> Void = {}
@@ -37,7 +38,9 @@ struct TimelineView: UIViewRepresentable {
 		coordinator.isPaused = isPaused
 		coordinator.showsReceipts = showsReceipts
 		coordinator.update(insets: insets, animated: context.transaction.animation != nil)
-		let hasSwitched = coordinator.update(items: items, isLoading: isLoading, isLive: isLive)
+		let hasSwitched = coordinator.update(
+			items: items, isLoading: isLoading, isLive: isLive, usesBubbles: usesBubbles
+		)
 		coordinator.handleScrollRequest(
 			self.context.scrollRequest, target: self.context.highlightedEvent, animated: !hasSwitched
 		)
@@ -85,6 +88,7 @@ struct TimelineView: UIViewRepresentable {
 		var onContinue: () -> Void = {}
 		var isPaused = false
 		var showsReceipts = true
+		private var usesBubbles = false
 
 		private static let flipped = CGAffineTransform(scaleX: 1, y: -1)
 
@@ -165,7 +169,9 @@ struct TimelineView: UIViewRepresentable {
 			}
 			cell.liftedRect = id == liftedEvent ? menuSnapshots[id]?.rect : nil
 			cell.contentConfiguration = UIHostingConfiguration { [swipe = cell.swipe] in
-				EventRow(item: item, context: context, showsReceipts: showsReceipts, swipe: swipe)
+				EventRow(
+					item: item, context: context, showsReceipts: showsReceipts, usesBubbles: usesBubbles, swipe: swipe
+				)
 					.accessibilityActions {
 						if EventMenu(item, context, session).canReply {
 							Button("Reply") { [context] in context.reply(to: item.event) }
@@ -236,7 +242,9 @@ struct TimelineView: UIViewRepresentable {
 		}
 
 		/// Returns whether the view was switched between live and detached timelines.
-		func update(items newItems: [TimelineItem], isLoading: Bool, isLive: Bool) -> Bool {
+		func update(items newItems: [TimelineItem], isLoading: Bool, isLive: Bool, usesBubbles: Bool) -> Bool {
+			let hasNewLayout = usesBubbles != self.usesBubbles
+			self.usesBubbles = usesBubbles
 			let hasSwitched = isLive != self.isLive
 			self.isLive = isLive
 			if isLoading || !isLive {
@@ -254,7 +262,7 @@ struct TimelineView: UIViewRepresentable {
 				snapshot.appendItems([isPaused ? .loadOlderButton : .loadingOlder])
 			}
 			let changed = newItems.filter { item in
-				previous[item.id].map { !item.isDisplayedLike($0) } ?? false
+				previous[item.id].map { hasNewLayout || !item.isDisplayedLike($0) } ?? false
 			}
 			let current = dataSource.snapshot()
 			guard !changed.isEmpty || current.itemIdentifiers != snapshot.itemIdentifiers else {

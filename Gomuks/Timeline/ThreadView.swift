@@ -32,7 +32,8 @@ struct ThreadView: View {
 				items: TimelineBuilder(room: room, preferences: session.preferences, options: .init(isThread: true))
 					.build(events + placeholders),
 				context: context, insets: geometry.safeAreaInsets, isLoading: isLoading || !hasLoaded,
-				showsReceipts: false, onReachStart: loadMore
+				showsReceipts: false, usesBubbles: session.preferences.bool(.messageBubbles, roomID: room.roomID),
+				onReachStart: loadMore
 			)
 			.ignoresSafeArea()
 			.overlay(alignment: .top) { HeaderFade(height: geometry.safeAreaInsets.top) }

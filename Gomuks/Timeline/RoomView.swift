@@ -45,6 +45,7 @@ struct RoomView: View {
 				items: items, context: context, insets: geometry.safeAreaInsets,
 				isLoading: room.detached?.hasOlder ?? room.hasMoreHistory, isLive: room.detached == nil,
 				isPaused: hiddenEvents >= RoomContext.hiddenEventLimit,
+				usesBubbles: client.preferences.bool(.messageBubbles, roomID: room.roomID),
 				onReachStart: loadOlder, onReachEnd: loadNewer,
 				onContinue: { context.continuedFrom = events.first?.rowID }
 			)

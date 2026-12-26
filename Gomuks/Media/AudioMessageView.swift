@@ -30,10 +30,7 @@ struct AudioMessageView: View {
 						.foregroundStyle(.secondary)
 				}
 			}
-			.padding(.vertical, 10)
-			.padding(.leading, 10)
-			.padding(.trailing, 16)
-			.background(.fill.tertiary, in: .rect(cornerRadius: 20))
+			.modifier(MessageCard(fill: AnyShapeStyle(.fill.tertiary), cornerRadius: 20))
 		} else {
 			FileMessageView(media: media, note: "Can't be played on this device")
 		}

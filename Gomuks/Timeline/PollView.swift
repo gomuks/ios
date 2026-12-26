@@ -51,9 +51,11 @@ struct PollView: View {
 			.font(.caption)
 			.foregroundStyle(.secondary)
 		}
-		.padding(12)
-		.frame(maxWidth: 420)
-		.background(.fill.quaternary, in: .rect(cornerRadius: 12))
+		.frame(maxWidth: 396)
+		.modifier(MessageCard(
+			fill: AnyShapeStyle(.fill.quaternary), insets: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12),
+			cornerRadius: 12
+		))
 		.task(id: results == nil) {
 			if results == nil, !event.isLocalEcho {
 				await load()

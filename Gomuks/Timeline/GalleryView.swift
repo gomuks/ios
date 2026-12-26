@@ -6,7 +6,9 @@ struct GalleryView: View {
 	let room: RoomStore
 	var changes: RichText?
 
-	private static let maxItemSize = CGSize(width: 280, height: 150)
+	@Environment(\.isInBubble) private var isInBubble
+
+	private var maxItemSize: CGSize { CGSize(width: isInBubble ? 220 : 280, height: 150) }
 
 	private enum Row {
 		case visual([MediaContent])
@@ -22,7 +24,7 @@ struct GalleryView: View {
 				rows.append(.unknown((item["msgtype"] ?? item["itemtype"])?.string ?? ""))
 				return
 			}
-			guard media.kind == .image || media.kind == .video else {
+			guard media.isVisual else {
 				rows.append(.other(media))
 				return
 			}
@@ -40,8 +42,8 @@ struct GalleryView: View {
 			case .visual(let items):
 				FlowLayout(spacing: 4) {
 					ForEach(Array(items.enumerated()), id: \.offset) { _, media in
-						let size = media.displaySize(fitting: Self.maxItemSize)
-						VisualMediaView(media: media, roomID: room.roomID, maxSize: Self.maxItemSize)
+						let size = media.displaySize(fitting: maxItemSize)
+						VisualMediaView(media: media, roomID: room.roomID, maxSize: maxItemSize)
 							.frame(width: size.width, height: size.height)
 					}
 				}

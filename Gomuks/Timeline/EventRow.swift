@@ -5,6 +5,7 @@ struct EventRow: View {
 	let item: TimelineItem
 	let context: RoomContext
 	var showsReceipts = true
+	var usesBubbles = false
 	var swipe: ReplySwipe?
 	/// Shown instead of the text of the message in the edit history.
 	var changes: RichText?
@@ -40,7 +41,11 @@ struct EventRow: View {
 						receipts
 					}
 				} else {
-					message.padding(.vertical, 4)
+					if usesBubbles {
+						bubbleMessage.padding(.vertical, 2)
+					} else {
+						message.padding(.vertical, 4)
+					}
 				}
 			}
 			.padding(.horizontal, 6)
@@ -73,8 +78,10 @@ struct EventRow: View {
 		}
 	}
 
+	private var isOwn: Bool { event.sender == session.client.userID }
+
 	private var showsSendStatus: Bool {
-		event.sender == session.client.userID && event.transactionID != nil
+		isOwn && event.transactionID != nil
 			&& !(displaysReceipts && room.receipts(for: item.receiptEventIDs).contains { $0.userID != event.sender })
 	}
 
@@ -92,12 +99,7 @@ struct EventRow: View {
 
 	private var message: some View {
 		HStack(alignment: .top, spacing: 10) {
-			if item.showsSender {
-				SenderAvatar(event: event, room: room, size: 36)
-					.padding(.top, replyID != nil && isSmallReply ? 20 : 2)
-			} else {
-				Color.clear.frame(width: 36, height: 1)
-			}
+			avatar
 			ReceiptLayout {
 				messageContent
 				receipts
@@ -108,39 +110,93 @@ struct EventRow: View {
 		}
 	}
 
+	private var bubbleMessage: some View {
+		HStack(alignment: .top, spacing: 8) {
+			if !isOwn {
+				avatar
+			}
+			ReceiptLayout(isMirrored: isOwn, minGap: MessageBubble.minGap, maxContentWidth: MessageBubble.maxWidth) {
+				VStack(alignment: isOwn ? .trailing : .leading, spacing: 4) {
+					compactReply
+					if item.showsSender {
+						SenderLine(event: event, room: room, showsName: !isOwn || PerMessageProfile(event) != nil)
+							.padding(.horizontal, 4)
+					}
+					if item.hasBubble {
+						VStack(alignment: .leading, spacing: 6) { messageBody }
+							.modifier(MessageBubble(isOwn: isOwn, isFirst: item.showsSender))
+					} else {
+						messageBody
+					}
+					messageDetails
+				}
+				if showsSendStatus {
+					SendStatus(event: event)
+				} else {
+					receipts
+				}
+			}
+		}
+	}
+
+	@ViewBuilder
+	private var avatar: some View {
+		if item.showsSender {
+			SenderAvatar(event: event, room: room, size: 36)
+				.padding(.top, replyID != nil && isSmallReply ? 20 : 2)
+		} else {
+			Color.clear.frame(width: 36, height: 1)
+		}
+	}
+
 	private var messageContent: some View {
 		VStack(alignment: .leading, spacing: 4) {
-			if let replyID, isSmallReply {
-				ReplyPreview(eventID: replyID, context: context, isCompact: true)
-			}
+			compactReply
 			if item.showsSender {
 				SenderLine(event: event, room: room)
 			}
-			if let replyID, !isSmallReply {
-				ReplyPreview(eventID: replyID, context: context)
+			messageBody
+			messageDetails
+		}
+	}
+
+	@ViewBuilder
+	private var compactReply: some View {
+		if let replyID, isSmallReply {
+			ReplyPreview(eventID: replyID, context: context, isCompact: true)
+		}
+	}
+
+	@ViewBuilder
+	private var messageBody: some View {
+		if let replyID, !isSmallReply {
+			ReplyPreview(eventID: replyID, context: context)
+		}
+		EventBody(item: item, room: room, changes: changes)
+			.environment(\.expandedDetails, context.expandedDetails(in: item.id))
+		if !item.isRedacted {
+			MessageButtonList(event: event, context: context)
+			URLPreviewList(event: event, room: room)
+		}
+	}
+
+	@ViewBuilder
+	private var messageDetails: some View {
+		if let error = event.realSendError {
+			Label(error, systemImage: "exclamationmark.triangle.fill")
+				.font(.caption)
+				.foregroundStyle(.red)
+		}
+		if let editedAt = event.lastEditTimestamp {
+			Button("edited at \(Date(timeIntervalSince1970: Double(editedAt) / 1000).timeDescription)") {
+				session.panel = .editHistory(roomID: room.roomID, event.rowID)
 			}
-			EventBody(item: item, room: room, changes: changes)
-				.environment(\.expandedDetails, context.expandedDetails(in: item.id))
-			if !item.isRedacted {
-				MessageButtonList(event: event, context: context)
-				URLPreviewList(event: event, room: room)
-			}
-			if let error = event.realSendError {
-				Label(error, systemImage: "exclamationmark.triangle.fill")
-					.font(.caption)
-					.foregroundStyle(.red)
-			}
-			if let editedAt = event.lastEditTimestamp {
-				Button("edited at \(Date(timeIntervalSince1970: Double(editedAt) / 1000).timeDescription)") {
-					session.panel = .editHistory(roomID: room.roomID, event.rowID)
-				}
-				.expandedButton(margin: 8)
-				.font(.caption2)
-				.foregroundStyle(.secondary)
-			}
-			if !event.reactions.isEmpty, !item.isRedacted {
-				ReactionList(event: event, room: room)
-			}
+			.expandedButton(margin: 8)
+			.font(.caption2)
+			.foregroundStyle(.secondary)
+		}
+		if !event.reactions.isEmpty, !item.isRedacted {
+			ReactionList(event: event, room: room)
 		}
 	}
 }
@@ -197,21 +253,24 @@ struct SenderAvatar: View {
 struct SenderLine: View {
 	let event: Event
 	let room: RoomStore
+	var showsName = true
 
 	var body: some View {
 		let messageProfile = PerMessageProfile(event)
 		let realName = room.displayName(event.sender)
 		let name = messageProfile?.displayName ?? realName
 		HStack(alignment: .firstTextBaseline, spacing: 6) {
-			Text(name)
-				.font(.subheadline.bold())
-				.foregroundStyle(Color.sender(messageProfile?.id ?? event.sender))
-				.lineLimit(1)
-			if name != realName {
-				Text("via \(Text(realName).foregroundStyle(Color.sender(event.sender)))")
-					.font(.caption)
-					.foregroundStyle(.secondary)
+			if showsName {
+				Text(name)
+					.font(.subheadline.bold())
+					.foregroundStyle(Color.sender(messageProfile?.id ?? event.sender))
 					.lineLimit(1)
+				if name != realName {
+					Text("via \(Text(realName).foregroundStyle(Color.sender(event.sender)))")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+						.lineLimit(1)
+				}
 			}
 			Text(event.date.timeDescription)
 				.font(.caption)
