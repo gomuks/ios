@@ -382,4 +382,20 @@ struct StoreTests {
 		#expect(items.map(\.startsNewDay) == [true, false, false])
 		#expect(items[1].receiptEventIDs == ["$2", "$3"])
 	}
+
+	@Test func alwaysHidesHiddenEventsFromGitHubBot() throws {
+		sync(["rooms": ["!a": [
+			"meta": meta("!a", name: "A", timestamp: 1),
+			"events": [
+				event(1, "a", ["sender": "@github:maunium.net"]),
+				event(2, "", ["type": "m.reaction", "content": [:], "sender": "@github:maunium.net"]),
+				event(3, "", ["type": "m.reaction", "content": [:]]),
+			],
+			"timeline": .array((1...3).map { ["timeline_rowid": .int($0), "event_rowid": .int($0)] }),
+		]]])
+		preferences.setLocal(.showHiddenEvents, true, roomID: nil)
+		let room = try #require(store.rooms["!a"])
+		let items = TimelineBuilder(room: room, preferences: preferences).build(room.timeline)
+		#expect(items.map(\.event.rowID) == [1, 3])
+	}
 }

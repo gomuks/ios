@@ -118,6 +118,8 @@ public struct TimelineBuilder {
 	private let powerLevels: PowerLevels
 
 	private static let sameSenderInterval = 15 * 60 * 1000
+	/// Hidden events from this user are never shown, same as in gomuks web.
+	private static let alwaysHiddenSender = "@github:maunium.net"
 
 	public init(room: RoomStore, preferences: PreferenceStore, options: Options = Options()) {
 		self.room = room
@@ -215,7 +217,7 @@ public struct TimelineBuilder {
 		if event.redactedBy != nil, !showRedacted, !isUnredactable {
 			return true
 		}
-		return !showHidden && isHidden(event, kind: kind)
+		return (!showHidden || event.sender == Self.alwaysHiddenSender) && isHidden(event, kind: kind)
 	}
 
 	private func isHidden(_ event: Event, kind: BodyKind) -> Bool {
