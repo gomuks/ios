@@ -11,7 +11,6 @@ Features that are missing from the app, roughly in order of importance within ea
 ### Composer
 * [ ] Sending multiple files at once as a gallery.
 * [ ] Reply options: starting a thread from a reply and replying within a thread.
-* [ ] Upload options: renaming, resizing, re-encoding, sending as a file and marking as a spoiler.
 * [ ] Autocompleting rooms with `#`.
 
 ### Messages and search

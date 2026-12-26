@@ -623,6 +623,10 @@ public final class Client {
 			params["url_previews"] = .array(urlPreviews)
 		}
 		var extra = extra
+		// The backend drops fields it doesn't know from the base content.
+		for key in SpoilerKey.all {
+			extra[key] = extra[key] ?? baseContent?[key]
+		}
 		if !preferences.bool(.hideFingerprint, roomID: room.roomID) {
 			extra["app.gomuks"] = "ios"
 		}

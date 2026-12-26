@@ -64,10 +64,12 @@ final class SharedContent {
 		let encrypt = try await connection.isEncrypted(target)
 		for attachment in attachments {
 			if case .failed = attachment.state {
-				attachment.upload(with: connection, encrypt: encrypt)
+				attachment.options?.encrypt = encrypt
+				attachment.upload(with: connection)
 			} else if isEncrypted != encrypt {
 				attachment.cancel()
-				attachment.upload(with: connection, encrypt: encrypt)
+				attachment.options?.encrypt = encrypt
+				attachment.upload(with: connection)
 			}
 		}
 		isEncrypted = encrypt

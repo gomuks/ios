@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 /// Media for the next message or edit: either a file that's being uploaded or something that's already on the server.
 @MainActor @Observable
-final class Attachment {
+final class Attachment: Identifiable {
 	enum State {
 		case uploading(Double)
 		case ready(JSONValue)
@@ -16,19 +16,24 @@ final class Attachment {
 
 	/// The local file, or nil if the media was already on the server.
 	let file: URL?
-	let name: String
+	/// How to upload the file, or nil if the media was already on the server.
+	var options: UploadOptions?
 	let isVoice: Bool
+	/// Only has an effect if `canBeSpoiler` is true.
+	var isSpoiler = false
 	private(set) var state: State
 	var thumbnail: UIImage?
+	private let uploadedName: String
 	@ObservationIgnored private var task: Task<Void, Never>?
-
-	/// Formats that most other clients can't show, which the backend converts to JPEG like it does for gomuks web.
-	private static let nonPortableImages: [UTType] = [.heic, .heif, .tiff, .bmp]
 
 	init(file: URL, isVoice: Bool = false) {
 		self.file = file
 		self.isVoice = isVoice
-		name = file.lastPathComponent
+		uploadedName = file.lastPathComponent
+		let mimeType = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType
+		options = UploadOptions(
+			filename: file.lastPathComponent, mimeType: mimeType ?? "application/octet-stream", isVoice: isVoice
+		)
 		state = .uploading(0)
 	}
 
@@ -36,30 +41,38 @@ final class Attachment {
 		file = nil
 		let media = MediaContent(content, isSticker: content["msgtype"] == "m.sticker")
 		isVoice = media?.kind == .voice
-		name = media?.filename ?? "Gallery"
+		uploadedName = media?.filename ?? "Gallery"
+		isSpoiler = media?.isSpoiler ?? false
 		state = .ready(content)
 	}
 
-	/// Photos can contain their location, so `reencodeJPEG` should be used for removing the metadata from public images.
-	func upload(with connection: BackendConnection, encrypt: Bool, reencodeJPEG: Bool = false) {
-		guard let file else {
+	var name: String { options?.filename ?? uploadedName }
+
+	/// Only images and videos have a preview that can be hidden.
+	var canBeSpoiler: Bool {
+		if case .ready(let content) = state {
+			let kind = MediaContent(content)?.kind
+			return kind == .image || kind == .video
+		}
+		return options.map { !$0.sendAsFile && ($0.kind == .image || $0.kind == .video) } ?? false
+	}
+
+	/// The content to send, or nil if the file hasn't been uploaded yet.
+	var content: JSONValue? {
+		guard case .ready(let content) = state else {
+			return nil
+		}
+		return canBeSpoiler ? content.settingSpoiler(isSpoiler) : content
+	}
+
+	func upload(with connection: BackendConnection) {
+		guard let file, let options else {
 			return
 		}
-		let type = UTType(filenameExtension: file.pathExtension) ?? .data
-		var query = ["encrypt": String(encrypt), "filename": name]
-		if isVoice {
-			query["voice_message"] = "true"
-			query["encode_to"] = "audio/ogg; codecs=opus"
-		} else if Self.nonPortableImages.contains(where: type.conforms) || (reencodeJPEG && type.conforms(to: .jpeg)) {
-			query["encode_to"] = "image/jpeg"
-			query["quality"] = "80"
-			query["filename"] = file.deletingPathExtension().lastPathComponent + ".jpg"
-		}
-		let mimeType = type.preferredMIMEType ?? "application/octet-stream"
 		state = .uploading(0)
 		task = Task {
 			do {
-				let content = try await connection.upload(file: file, query: query, mimeType: mimeType) { progress in
+				let content = try await connection.upload(file: file, options: options) { progress in
 					Task { @MainActor in
 						if case .uploading(let previous) = self.state, progress > previous {
 							self.state = .uploading(progress)

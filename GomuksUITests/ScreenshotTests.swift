@@ -225,14 +225,74 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("swipe-reply")
 	}
 
+	private func confirmUpload() {
+		let upload = app.buttons["Upload"].firstMatch
+		XCTAssertTrue(upload.waitForExistence(timeout: 20))
+		upload.tap()
+	}
+
+	func testUploadOptions() throws {
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		app.buttons["Attach"].firstMatch.tap()
+		app.buttons["Photo or Video"].firstMatch.tap()
+		let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
+		XCTAssertTrue(photo.waitForExistence(timeout: 20))
+		photo.tap()
+		let name = app.textFields["File name"]
+		XCTAssertTrue(name.waitForExistence(timeout: 20))
+		sleep(2)
+		screenshot("upload-options")
+		let filename = "upload-\(Int(Date.now.timeIntervalSince1970)).webp"
+		app.switches["Mark as spoiler"].switches.firstMatch.tap()
+		app.swipeUp()
+		app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Format'")).firstMatch.tap()
+		app.buttons["WebP"].tap()
+		app.sliders["Resize"].adjust(toNormalizedSliderPosition: 0.25)
+		app.sliders["Quality"].adjust(toNormalizedSliderPosition: 1)
+		sleep(1)
+		screenshot("upload-options-conversion")
+		app.swipeDown()
+		name.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.7)).tap()
+		name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40) + filename)
+		screenshot("upload-options-name")
+		confirmUpload()
+		XCTAssertTrue(app.staticTexts["Ready to send"].waitForExistence(timeout: 60))
+		XCTAssertTrue(app.buttons["Don't mark as spoiler"].exists)
+		screenshot("upload-options-ready")
+		app.buttons["send"].tap()
+		let sent = timeline.buttons[filename].firstMatch
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		sleep(4)
+		XCTAssertEqual(sent.value as? String, "Hidden spoiler")
+		screenshot("upload-spoiler-sent")
+
+		sent.press(forDuration: 1)
+		app.buttons["Edit"].tap()
+		XCTAssertTrue(app.buttons["Don't mark as spoiler"].waitForExistence(timeout: 5))
+		app.typeText("Caption")
+		app.buttons["send"].tap()
+		sleep(4)
+		XCTAssertEqual(sent.value as? String, "Hidden spoiler")
+		screenshot("upload-spoiler-edited")
+		sent.press(forDuration: 1)
+		app.buttons["Edit"].tap()
+		app.buttons["Don't mark as spoiler"].tap()
+		app.buttons["send"].tap()
+		sleep(4)
+		XCTAssertNotEqual(sent.value as? String, "Hidden spoiler")
+		screenshot("upload-spoiler-removed")
+	}
+
 	func testAttachments() throws {
 		try openRoom()
 		app.buttons["Attach"].firstMatch.tap()
 		app.buttons["Photo or Video"].firstMatch.tap()
-		let photo = app.images.matching(NSPredicate(format: "label CONTAINS 'Photo'")).firstMatch
+		let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
 		XCTAssertTrue(photo.waitForExistence(timeout: 20))
 		screenshot("photo-picker")
 		photo.tap()
+		confirmUpload()
 		let ready = app.staticTexts["Ready to send"]
 		XCTAssertTrue(ready.waitForExistence(timeout: 60))
 		screenshot("photo-attached")
@@ -280,9 +340,10 @@ final class ScreenshotTests: XCTestCase {
 		XCTAssertTrue(app.buttons["Photo or Video"].waitForExistence(timeout: 5))
 		XCTAssertFalse(app.buttons["Sticker"].exists)
 		app.buttons["Photo or Video"].firstMatch.tap()
-		let photo = app.images.matching(NSPredicate(format: "label CONTAINS 'Photo'")).firstMatch
+		let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
 		XCTAssertTrue(photo.waitForExistence(timeout: 20))
 		photo.tap()
+		confirmUpload()
 		XCTAssertTrue(app.staticTexts["Ready to send"].waitForExistence(timeout: 60))
 		screenshot("edit-attachment-added")
 		app.buttons["send"].tap()
@@ -403,9 +464,10 @@ final class ScreenshotTests: XCTestCase {
 		send("Reply \(id)")
 		app.buttons["Attach"].firstMatch.tap()
 		app.buttons["Photo or Video"].firstMatch.tap()
-		let photo = app.images.matching(NSPredicate(format: "label CONTAINS 'Photo'")).firstMatch
+		let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
 		XCTAssertTrue(photo.waitForExistence(timeout: 20))
 		photo.tap()
+		confirmUpload()
 		XCTAssertTrue(app.staticTexts["Ready to send"].waitForExistence(timeout: 60))
 		composer.tap()
 		send("Caption \(id)")

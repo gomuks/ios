@@ -212,8 +212,11 @@ struct RoomEditor: View {
 	}
 
 	private func upload(_ attachment: Attachment) {
-		// Avatars are never encrypted, even in encrypted rooms.
-		attachment.upload(with: client.connection, encrypt: false, reencodeJPEG: true)
+		// Avatars are public, and re-encoding removes metadata like the location where the photo was taken.
+		if attachment.options?.mimeType == UploadOptions.Encoding.jpeg.rawValue {
+			attachment.options?.encoding = .jpeg
+		}
+		attachment.upload(with: client.connection)
 	}
 
 	private func discardNewAvatar() {

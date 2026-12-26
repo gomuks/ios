@@ -12,6 +12,9 @@ struct ComposerView: View {
 	@State private var isPickingPhoto = false
 	@State private var isPickingFile = false
 	@State private var isUsingCamera = false
+	@State private var capturedFile: URL?
+	/// A file that will be uploaded after choosing the options.
+	@State private var pendingAttachment: Attachment?
 	@State private var isPickingEmoji = false
 	@State private var isPickingSticker = false
 	@State private var isPickingGIF = false
@@ -28,7 +31,7 @@ struct ComposerView: View {
 
 	private var canSend: Bool {
 		if let attachment = context.attachment {
-			if case .ready = attachment.state { return true } else { return false }
+			return attachment.content != nil
 		}
 		return !context.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 	}
@@ -63,8 +66,11 @@ struct ComposerView: View {
 		.padding(.bottom, 8)
 		.photosPicker(isPresented: $isPickingPhoto, selection: $pickedPhoto, matching: .any(of: [.images, .videos]))
 		.fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.item], onCompletion: importFile)
-		.fullScreenCover(isPresented: $isUsingCamera) {
-			CameraView(onCapture: attach).ignoresSafeArea()
+		.fullScreenCover(isPresented: $isUsingCamera, onDismiss: attachCapture) {
+			CameraView { capturedFile = $0 }.ignoresSafeArea()
+		}
+		.sheet(item: $pendingAttachment) { attachment in
+			UploadOptionsView(attachment: attachment) { upload(attachment) }
 		}
 		.sheet(isPresented: $isPickingEmoji) {
 			EmojiPicker(room: room) { insert($0) }
@@ -218,6 +224,19 @@ struct ComposerView: View {
 		}
 	}
 
+	private func attachCapture() {
+		if let file = capturedFile {
+			capturedFile = nil
+			attach(file)
+		}
+	}
+
+	/// The options are always available for commands, as they may need something else than the defaults.
+	private var showsUploadOptions: Bool {
+		client.preferences.bool(.uploadDialog, roomID: room.roomID)
+			|| context.command.map { !$0.command.isPrefix } ?? false
+	}
+
 	private func attach(_ file: URL) {
 		attach(file, isVoice: false)
 	}
@@ -228,7 +247,16 @@ struct ComposerView: View {
 			attachment.discard()
 			return
 		}
-		attachment.upload(with: client.connection, encrypt: room.meta.isEncrypted)
+		attachment.options?.encrypt = room.meta.isEncrypted
+		if !isVoice, showsUploadOptions {
+			pendingAttachment = attachment
+		} else {
+			upload(attachment)
+		}
+	}
+
+	private func upload(_ attachment: Attachment) {
+		attachment.upload(with: client.connection)
 		attach(attachment)
 	}
 
@@ -299,14 +327,12 @@ struct ComposerView: View {
 		let replyTo = context.replyTo
 		let mentionsRoom = context.mentionsRoom
 		let editing = context.editing
-		var baseContent: JSONValue?
-		if case .ready(let content)? = context.attachment?.state {
-			baseContent = content
-		}
+		let baseContent = context.attachment?.content
 		let previews = offersPreviews || editing != nil ? context.previews.previews : []
 		let isShowingNewest = context.isShowingNewest
 		var placeholder: Event?
-		let thumbnail = context.attachment?.imageRequest.flatMap(session.media.cachedImage)?.image
+		let isSpoiler = baseContent.flatMap { MediaContent($0) }?.isSpoiler ?? false
+		let thumbnail = isSpoiler ? nil : context.attachment?.imageRequest.flatMap(session.media.cachedImage)?.image
 			?? context.attachment?.thumbnail
 
 		withAnimation(.keyboard) {
@@ -383,10 +409,7 @@ struct ComposerView: View {
 	}
 
 	private func run(_ invocation: CommandInvocation) {
-		var content: JSONValue?
-		if case .ready(let uploaded)? = context.attachment?.state {
-			content = uploaded
-		}
+		let content = context.attachment?.content
 		let text = context.draft
 		withAnimation(.keyboard) {
 			context.draft = ""
@@ -458,7 +481,7 @@ private struct ComposerContextBar: View {
 					attachment.discard()
 					withAnimation(.keyboard) { context.attachment = nil }
 				} retry: {
-					attachment.upload(with: session.client.connection, encrypt: context.room.meta.isEncrypted)
+					attachment.upload(with: session.client.connection)
 				}
 				.transition(.composerBar)
 			}
@@ -570,10 +593,15 @@ private struct AttachmentBar: View {
 				}
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
-			if canRemove {
-				Button("Remove attachment", systemImage: "xmark.circle.fill", action: cancel)
-					.buttonStyle(.icon(width: 36, height: 36))
-					.foregroundStyle(.secondary)
+			HStack(spacing: 0) {
+				if attachment.canBeSpoiler {
+					spoilerButton
+				}
+				if canRemove {
+					Button("Remove attachment", systemImage: "xmark.circle.fill", action: cancel)
+						.buttonStyle(.icon(width: 36, height: 36))
+						.foregroundStyle(.secondary)
+				}
 			}
 		}
 		.padding(.leading, 12)
@@ -586,10 +614,22 @@ private struct AttachmentBar: View {
 		}
 		.task(id: attachment.imageRequest) {
 			// Avoids having to download the image again when it's displayed in the timeline.
-			if let file = attachment.file, let request = attachment.imageRequest {
+			if let file = attachment.file, let options = attachment.options, options.kind == .image,
+				!options.changesAppearance, let request = attachment.imageRequest {
 				_ = try? await session.media.cache(file, as: request)
 			}
 		}
+	}
+
+	private var spoilerButton: some View {
+		Button(
+			attachment.isSpoiler ? "Don't mark as spoiler" : "Mark as spoiler",
+			systemImage: attachment.isSpoiler ? "eye.slash" : "eye"
+		) {
+			attachment.isSpoiler.toggle()
+		}
+		.buttonStyle(.icon(width: 36, height: 36))
+		.foregroundStyle(attachment.isSpoiler ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
 	}
 
 	private func loadThumbnail() async -> UIImage? {

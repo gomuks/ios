@@ -73,11 +73,11 @@ public struct MediaContent: Sendable, Hashable {
 		isGIF = kind == .video && (info?["fi.mau.gif"]?.bool ?? false
 			|| (info?["fi.mau.hide_controls"]?.bool ?? false && info?["fi.mau.loop"]?.bool ?? false))
 		isLooping = isGIF || info?["fi.mau.loop"]?.bool ?? false
-		if content["page.codeberg.everypizza.msc4193.spoiler"]?.bool ?? false {
+		if content[SpoilerKey.spoiler]?.bool ?? false {
 			isSpoiler = true
-			spoilerReason = content["page.codeberg.everypizza.msc4193.spoiler.reason"]?.nonEmptyString
+			spoilerReason = content[SpoilerKey.reason]?.nonEmptyString
 		} else {
-			let warning = content["town.robin.msc3725.content_warning"]
+			let warning = content[SpoilerKey.contentWarning]
 			isSpoiler = warning != nil
 			spoilerReason = warning?["description"]?.nonEmptyString
 		}
@@ -102,5 +102,27 @@ public struct MediaContent: Sendable, Hashable {
 			return false
 		}
 		return filename != body
+	}
+}
+
+enum SpoilerKey {
+	static let spoiler = "page.codeberg.everypizza.msc4193.spoiler"
+	static let reason = "page.codeberg.everypizza.msc4193.spoiler.reason"
+	static let contentWarning = "town.robin.msc3725.content_warning"
+	static let all = [spoiler, reason, contentWarning]
+}
+
+extension JSONValue {
+	/// Marks media content as a spoiler or removes the mark. The existing reason is kept if nothing changes.
+	public func settingSpoiler(_ isSpoiler: Bool) -> JSONValue {
+		guard isSpoiler != MediaContent(self)?.isSpoiler else {
+			return self
+		}
+		guard isSpoiler else {
+			return SpoilerKey.all.reduce(self) { $0.setting($1, nil) }
+		}
+		return merging([
+			SpoilerKey.spoiler: true, SpoilerKey.contentWarning: ["type": "town.robin.msc3725.spoiler"],
+		])
 	}
 }
