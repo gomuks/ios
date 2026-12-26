@@ -186,6 +186,7 @@ private struct ListView: View {
 	}
 
 	var body: some View {
+		let markerWidth = markerWidth
 		// A Grid would split the width evenly between the markers and the text, which wraps long items too early.
 		VStack(alignment: .leading, spacing: 4) {
 			ForEach(Array(items.enumerated()), id: \.offset) { _, item in
