@@ -46,6 +46,12 @@ struct TimelineView: UIViewRepresentable {
 			case loadingNewer
 		}
 
+		private struct MenuSnapshot {
+			let image: UIImage
+			/// The part of the cell that's included in the image.
+			let rect: CGRect
+		}
+
 		private let session: Session
 		private let context: RoomContext
 		private let container = UIView()
@@ -55,7 +61,8 @@ struct TimelineView: UIViewRepresentable {
 		private var insets = EdgeInsets()
 		private var isLive = true
 		private var handledScrollRequest = 0
-		private var menuSnapshots: [EventRowID: UIImage] = [:]
+		private var menuSnapshots: [EventRowID: MenuSnapshot] = [:]
+		private let menuPreviews = NSHashTable<UIView>.weakObjects()
 		/// The message that's displayed as the preview of a context menu instead of in the timeline.
 		private var liftedEvent: EventRowID?
 		private var liftCount = 0
@@ -126,7 +133,7 @@ struct TimelineView: UIViewRepresentable {
 			guard let item = items[id] else {
 				return
 			}
-			cell.isLifted = id == liftedEvent
+			cell.liftedRect = id == liftedEvent ? menuSnapshots[id]?.rect : nil
 			cell.contentConfiguration = UIHostingConfiguration { [swipe = cell.swipe] in
 				EventRow(item: item, context: context, showsReceipts: showsReceipts, swipe: swipe)
 					.accessibilityActions {
@@ -325,6 +332,16 @@ struct TimelineView: UIViewRepresentable {
 
 		// MARK: Delegate
 
+		func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+			// The closing animation of a context menu doesn't follow the timeline, so it has to be cut short.
+			if liftedEvent != nil {
+				for preview in menuPreviews.allObjects {
+					preview.isHidden = true
+				}
+				setLifted(nil)
+			}
+		}
+
 		func scrollViewDidScroll(_ scrollView: UIScrollView) {
 			if context.isAtBottom != isAtBottom {
 				let isAtBottom = isAtBottom
@@ -454,9 +471,9 @@ struct TimelineView: UIViewRepresentable {
 		}
 
 		private func setLifted(_ id: EventRowID?) {
-			for (event, isLifted) in [(liftedEvent, false), (id, true)] {
+			for (event, rect) in [(liftedEvent, nil), (id, id.flatMap { menuSnapshots[$0]?.rect })] {
 				if let event, let indexPath = dataSource.indexPath(for: .event(event)) {
-					(collectionView.cellForItem(at: indexPath) as? StableCell)?.isLifted = isLifted
+					(collectionView.cellForItem(at: indexPath) as? StableCell)?.liftedRect = rect
 				}
 			}
 			liftedEvent = id
@@ -486,19 +503,35 @@ struct TimelineView: UIViewRepresentable {
 			else {
 				return nil
 			}
-			let frame = container.convert(cell.bounds, from: cell)
-			let visible = frame.inset(by: UIEdgeInsets(top: -1, left: 4, bottom: -1, right: 4))
 			// The timeline may already be moving when the menu closes, so a new snapshot could have the wrong content.
-			let snapshot = menuSnapshots[id] ?? UIGraphicsImageRenderer(bounds: visible).image { _ in
+			let snapshot = menuSnapshots[id] ?? menuSnapshot(of: cell)
+			menuSnapshots[id] = snapshot
+			let frame = container.convert(snapshot.rect, from: cell)
+			let content = UIImageView(image: snapshot.image)
+			content.backgroundColor = .systemBackground.resolvedColor(with: container.traitCollection)
+			menuPreviews.add(content)
+			// Only subviews of the preview can be hidden while it's being animated.
+			let view = UIView(frame: content.bounds)
+			view.addSubview(content)
+			let parameters = UIPreviewParameters()
+			parameters.backgroundColor = .clear
+			parameters.visiblePath = UIBezierPath(roundedRect: view.bounds, cornerRadius: 16)
+			let target = UIPreviewTarget(container: container, center: CGPoint(x: frame.midX, y: frame.midY))
+			return UITargetedPreview(view: view, parameters: parameters, target: target)
+		}
+
+		private func menuSnapshot(of cell: UICollectionViewCell) -> MenuSnapshot {
+			let frame = container.convert(cell.bounds, from: cell)
+				.inset(by: UIEdgeInsets(top: -1, left: 4, bottom: -1, right: 4))
+			// Parts of long messages that are outside the screen haven't been drawn.
+			let visible = frame.intersection(
+				container.bounds.inset(by: UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0))
+			)
+			let rect = visible.isEmpty ? frame : visible
+			let image = UIGraphicsImageRenderer(bounds: rect).image { _ in
 				container.drawHierarchy(in: container.bounds, afterScreenUpdates: false)
 			}
-			menuSnapshots[id] = snapshot
-			let view = UIImageView(image: snapshot)
-			let parameters = UIPreviewParameters()
-			parameters.backgroundColor = .systemBackground
-			parameters.visiblePath = UIBezierPath(roundedRect: view.bounds, cornerRadius: 16)
-			let target = UIPreviewTarget(container: container, center: CGPoint(x: visible.midX, y: visible.midY))
-			return UITargetedPreview(view: view, parameters: parameters, target: target)
+			return MenuSnapshot(image: image, rect: cell.convert(rect, from: container))
 		}
 	}
 
@@ -565,8 +598,23 @@ struct TimelineView: UIViewRepresentable {
 	private final class StableCell: UICollectionViewCell {
 		let swipe = ReplySwipe()
 
-		var isLifted = false {
-			didSet { contentView.layer.opacity = isLifted ? 0 : 1 }
+		/// The part of the cell that's hidden because it's displayed in the preview of a context menu.
+		var liftedRect: CGRect? {
+			didSet {
+				guard liftedRect != oldValue else {
+					return
+				}
+				contentView.layer.mask = liftedRect.map { rect in
+					// The cell can be resized while the menu is open, so the mask extends far outside it.
+					let path = CGMutablePath()
+					path.addRect(rect.insetBy(dx: -10_000, dy: -10_000))
+					path.addRect(rect.insetBy(dx: -100, dy: 0))
+					let mask = CAShapeLayer()
+					mask.path = path
+					mask.fillRule = .evenOdd
+					return mask
+				}
+			}
 		}
 
 		/// Rows would otherwise grow and shrink while scrolling past the edges of the screen.
