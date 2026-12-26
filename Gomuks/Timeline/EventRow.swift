@@ -5,6 +5,7 @@ struct EventRow: View {
 	let item: TimelineItem
 	let context: RoomContext
 	var showsReceipts = true
+	var swipe: ReplySwipe?
 
 	@Environment(Session.self) private var session
 
@@ -44,6 +45,7 @@ struct EventRow: View {
 			.background(highlight, in: .rect(cornerRadius: 10))
 			.padding(.horizontal, -6)
 			.padding(.top, item.showsSender && !item.kind.isSmall ? 8 : 0)
+			.modifier(ReplySwipeEffect(swipe: swipe))
 		}
 		.labelStyle(InlineLabelStyle())
 		.task(id: event.sender) { session.client.requestMember(event.sender, in: room) }

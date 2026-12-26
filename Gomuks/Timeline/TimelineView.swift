@@ -127,8 +127,7 @@ struct TimelineView: UIViewRepresentable {
 			}
 			cell.isLifted = id == liftedEvent
 			cell.contentConfiguration = UIHostingConfiguration { [swipe = cell.swipe] in
-				EventRow(item: item, context: context, showsReceipts: showsReceipts)
-					.modifier(ReplySwipeEffect(swipe: swipe))
+				EventRow(item: item, context: context, showsReceipts: showsReceipts, swipe: swipe)
 					.accessibilityActions {
 						if EventMenu(item, context, session).canReply {
 							Button("Reply") { [context] in context.reply(to: item.event) }

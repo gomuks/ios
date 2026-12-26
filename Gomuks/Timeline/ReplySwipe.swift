@@ -27,13 +27,13 @@ final class ReplySwipe {
 }
 
 struct ReplySwipeEffect: ViewModifier {
-	let swipe: ReplySwipe
+	let swipe: ReplySwipe?
 
 	func body(content: Content) -> some View {
 		content
-			.offset(x: -swipe.distance)
+			.offset(x: -(swipe?.distance ?? 0))
 			.overlay(alignment: .trailing) {
-				if swipe.distance > 0 {
+				if let swipe, swipe.distance > 0 {
 					Image(systemName: "arrowshape.turn.up.left.fill")
 						.foregroundStyle(swipe.isTriggered ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
 						.scaleEffect(0.5 + swipe.progress / 2)
@@ -42,6 +42,6 @@ struct ReplySwipeEffect: ViewModifier {
 						.accessibilityHidden(true)
 				}
 			}
-			.sensoryFeedback(.impact, trigger: swipe.isTriggered) { _, isTriggered in isTriggered }
+			.sensoryFeedback(.impact, trigger: swipe?.isTriggered ?? false) { _, isTriggered in isTriggered }
 	}
 }
