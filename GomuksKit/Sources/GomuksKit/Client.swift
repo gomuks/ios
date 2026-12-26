@@ -600,31 +600,21 @@ public final class Client {
 	public func sendMessage(
 		_ text: String, in room: RoomStore, baseContent: JSONValue? = nil, replyTo: Event? = nil,
 		editing: Event? = nil, threadRoot: String? = nil, lastThreadEvent: String? = nil, urlPreviews: [JSONValue] = [],
-		extra: [String: JSONValue] = [:], mentioning: String? = nil
+		extra: [String: JSONValue] = [:], mentioning: String? = nil, placeholder: Event? = nil
 	) async throws {
+		defer {
+			if let placeholder {
+				room.removePlaceholder(placeholder.rowID)
+			}
+		}
 		var mentionedUsers: [String] = []
 		var relation: [String: JSONValue] = [:]
 		if let editing {
 			relation = ["rel_type": "m.replace", "event_id": .string(editing.eventID)]
 		} else {
-			if let threadRoot {
-				relation = [
-					"rel_type": "m.thread", "event_id": .string(threadRoot), "is_falling_back": true,
-					"m.in_reply_to": ["event_id": .string(lastThreadEvent ?? threadRoot)],
-				]
-			}
-			if let replyTo {
-				relation["m.in_reply_to"] = ["event_id": .string(replyTo.eventID)]
-				if threadRoot != nil {
-					mentionedUsers.append(replyTo.sender)
-					relation["is_falling_back"] = false
-				} else if let root = replyTo.threadRoot {
-					relation["rel_type"] = "m.thread"
-					relation["event_id"] = .string(root)
-					relation["is_falling_back"] = true
-				} else {
-					mentionedUsers.append(replyTo.sender)
-				}
+			relation = Self.relation(replyTo: replyTo, threadRoot: threadRoot, lastThreadEvent: lastThreadEvent)
+			if let replyTo, threadRoot != nil || replyTo.threadRoot == nil {
+				mentionedUsers.append(replyTo.sender)
 			}
 		}
 		if let mentioning {
@@ -654,8 +644,53 @@ public final class Client {
 		}
 		let response = try await request("send_message", .object(params))
 		if let event = Event(response) {
-			room.applyOutgoing(event)
+			room.applyOutgoing(event, replacing: placeholder?.rowID)
 		}
+	}
+
+	private static func relation(
+		replyTo: Event?, threadRoot: String?, lastThreadEvent: String?
+	) -> [String: JSONValue] {
+		var relation: [String: JSONValue] = [:]
+		if let threadRoot {
+			relation = [
+				"rel_type": "m.thread", "event_id": .string(threadRoot), "is_falling_back": true,
+				"m.in_reply_to": ["event_id": .string(lastThreadEvent ?? threadRoot)],
+			]
+		}
+		if let replyTo {
+			relation["m.in_reply_to"] = ["event_id": .string(replyTo.eventID)]
+			if threadRoot != nil {
+				relation["is_falling_back"] = false
+			} else if let root = replyTo.threadRoot {
+				relation["rel_type"] = "m.thread"
+				relation["event_id"] = .string(root)
+				relation["is_falling_back"] = true
+			}
+		}
+		return relation
+	}
+
+	/// Shows a message in the timeline until `sendMessage` replaces it with the event created by the backend.
+	///
+	/// Returns nil if the backend would handle the text as a command.
+	public func addPlaceholder(
+		_ text: String, in room: RoomStore, baseContent: JSONValue? = nil, replyTo: Event? = nil,
+		threadRoot: String? = nil, lastThreadEvent: String? = nil
+	) -> Event? {
+		guard !text.hasPrefix("/") else {
+			return nil
+		}
+		let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+		var content = baseContent ?? ["msgtype": "m.text"]
+		if !text.isEmpty {
+			content = content.setting("body", .string(text))
+		}
+		let relation = Self.relation(replyTo: replyTo, threadRoot: threadRoot, lastThreadEvent: lastThreadEvent)
+		if !relation.isEmpty {
+			content = content.setting("m.relates_to", .object(relation))
+		}
+		return room.addPlaceholder(content, sender: userID)
 	}
 
 	/// Sends a message to a room that doesn't have to be loaded. Used outside of the normal app interface.

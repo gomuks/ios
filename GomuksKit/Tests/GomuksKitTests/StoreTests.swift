@@ -96,6 +96,29 @@ struct StoreTests {
 		#expect(texts() == ["first", "other", "sent", "output", "more output", "last", "third output"])
 	}
 
+	@Test func replacesPlaceholderWithoutChangingIdentity() throws {
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 1)]]])
+		let room = try #require(store.rooms["!a"])
+		let builder = TimelineBuilder(room: room, preferences: PreferenceStore())
+		func items() -> [TimelineItem] { builder.build(room.timeline + room.placeholders) }
+
+		let placeholder = try #require(room.addPlaceholder(["msgtype": "m.text", "body": "*hi*"], sender: "@me:example.com"))
+		#expect(placeholder.isPlaceholder && placeholder.isLocalEcho)
+		let before = items()
+		#expect(before.map(\.id) == [placeholder.rowID])
+
+		room.applyOutgoing(try #require(Event(event(2, "hi"))), replacing: placeholder.rowID)
+		let after = items()
+		#expect(after.map(\.id) == [placeholder.rowID])
+		#expect(after.map(\.event.rowID) == [2])
+		#expect(!after[0].isDisplayedLike(before[0]))
+
+		let failed = try #require(room.addPlaceholder(["msgtype": "m.text", "body": "failed"], sender: "@me:example.com"))
+		#expect(items().count == 2)
+		room.removePlaceholder(failed.rowID)
+		#expect(items().count == 1)
+	}
+
 	@Test func keepsDetachedTimelineSeparate() throws {
 		sync(["rooms": ["!a": [
 			"meta": meta("!a", name: "A", timestamp: 1), "events": [event(10, "live")],

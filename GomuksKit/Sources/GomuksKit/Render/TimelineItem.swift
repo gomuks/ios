@@ -81,6 +81,8 @@ public struct PerMessageProfile: Sendable, Hashable {
 }
 
 public struct TimelineItem: Sendable, Identifiable {
+	/// The row ID of the event, or its placeholder if there was one.
+	public let id: EventRowID
 	public let event: Event
 	public let kind: BodyKind
 	public let isRedacted: Bool
@@ -91,8 +93,6 @@ public struct TimelineItem: Sendable, Identifiable {
 	public let isCompactThreadMessage: Bool
 	/// This event and any hidden events after it, whose read receipts should be shown on this event.
 	public internal(set) var receiptEventIDs: [String]
-
-	public var id: EventRowID { event.rowID }
 
 	/// Whether the item has to be rendered again if it was previously displayed as the other item.
 	public func isDisplayedLike(_ other: TimelineItem) -> Bool {
@@ -154,6 +154,7 @@ public struct TimelineBuilder {
 			}
 			let startsNewDay = dateSeparators && isNewDay
 			output.append(TimelineItem(
+				id: room.displayID(event),
 				event: event, kind: kind, isRedacted: isRedacted,
 				showsSender: startsNewDay || !isGrouped(event, kind: kind, with: output.last),
 				startsNewDay: startsNewDay,
@@ -168,6 +169,7 @@ public struct TimelineBuilder {
 	public func buildStandalone(_ event: Event) -> TimelineItem {
 		let isRedacted = isRedacted(event)
 		return TimelineItem(
+			id: room.displayID(event),
 			event: event, kind: BodyKind(event, isRedacted: isRedacted), isRedacted: isRedacted, showsSender: true,
 			startsNewDay: false, isCompactThreadMessage: false, receiptEventIDs: []
 		)

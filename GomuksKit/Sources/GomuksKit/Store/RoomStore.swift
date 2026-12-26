@@ -24,6 +24,8 @@ public final class RoomStore: Identifiable {
 	public private(set) var meta: RoomMeta
 	/// Loaded timeline events from oldest to newest, followed by pending outgoing events.
 	public private(set) var timeline: [Event] = []
+	/// Messages that the backend hasn't created an event for yet.
+	public private(set) var placeholders: [Event] = []
 	/// Shown instead of the live timeline after jumping to an old message.
 	public var detached: DetachedTimeline?
 	public private(set) var typing: [String] = []
@@ -41,6 +43,9 @@ public final class RoomStore: Identifiable {
 	@ObservationIgnored private var pendingEvents: [EventRowID] = []
 	/// Output of commands, which only exists locally, and the events that it's displayed after.
 	@ObservationIgnored private var commandOutputs: [(rowID: EventRowID, previous: EventRowID?)] = []
+	/// The placeholders that events were originally displayed as.
+	@ObservationIgnored private var placeholderIDs: [EventRowID: EventRowID] = [:]
+	@ObservationIgnored private var nextPlaceholderID = Event.firstPlaceholderID
 	@ObservationIgnored private var state: [String: [String: EventRowID]] = [:]
 	@ObservationIgnored private var eventsByRowID: [EventRowID: Event] = [:]
 	@ObservationIgnored private var rowIDsByEventID: [String: EventRowID] = [:]
@@ -417,9 +422,43 @@ public final class RoomStore: Identifiable {
 		}
 	}
 
-	func applyOutgoing(_ event: Event) {
+	func addPlaceholder(_ content: JSONValue, sender: String) -> Event? {
+		let rowID = nextPlaceholderID
+		nextPlaceholderID += 1
+		let isSticker = content["msgtype"] == "m.sticker"
+		let body = content["body"]?.string ?? ""
+		guard var event = Event([
+			"rowid": .int(Int64(rowID)), "event_id": .string("~placeholder\(rowID)"), "room_id": .string(roomID),
+			"transaction_id": .string("placeholder\(rowID)"), "sender": .string(sender),
+			"type": .string(isSticker ? EventType.sticker : EventType.message), "content": content,
+			"timestamp": .int(Int64(Date.now.timeIntervalSince1970 * 1000)),
+			"local_content": ["was_plaintext": true, "big_emoji": .bool(body.utf8.count < 100 && body.isOnlyEmoji)],
+		]) else {
+			return nil
+		}
+		event.isPending = true
+		placeholders.append(event)
+		return event
+	}
+
+	func removePlaceholder(_ rowID: EventRowID) {
+		if placeholders.contains(where: { $0.rowID == rowID }) {
+			placeholders.removeAll { $0.rowID == rowID }
+		}
+	}
+
+	/// An identifier that stays the same when a placeholder is replaced with the real event.
+	func displayID(_ event: Event) -> EventRowID {
+		placeholderIDs[event.rowID] ?? event.rowID
+	}
+
+	func applyOutgoing(_ event: Event, replacing placeholder: EventRowID? = nil) {
 		guard eventsByRowID[event.rowID] == nil else {
 			return
+		}
+		if let placeholder {
+			placeholderIDs[event.rowID] = placeholder
+			removePlaceholder(placeholder)
 		}
 		if event.sender == BotCommand.gomuksSource {
 			commandOutputs.append((event.rowID, timeline.last?.rowID))
@@ -554,5 +593,14 @@ public final class RoomStore: Identifiable {
 		hasMoreHistory = true
 		rebuildTimeline()
 		stateChanged()
+	}
+}
+
+extension String {
+	fileprivate var isOnlyEmoji: Bool {
+		!isEmpty && allSatisfy { character in
+			character.unicodeScalars.first?.properties.isEmojiPresentation == true
+				|| character.unicodeScalars.contains("\u{fe0f}")
+		}
 	}
 }

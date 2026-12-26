@@ -35,6 +35,8 @@ public struct LocalContent: Sendable, Hashable {
 
 public struct Event: Sendable, Identifiable {
 	public static let unsentTimelineRowIDBase = 1_000_000_000_000_000
+	/// The backend also uses negative IDs for command output, but they're close to zero.
+	static let firstPlaceholderID = EventRowID.min
 
 	public let rowID: EventRowID
 	public var timelineRowID: TimelineRowID
@@ -140,6 +142,9 @@ public struct Event: Sendable, Identifiable {
 
 	/// True until the homeserver has accepted the event.
 	public var isLocalEcho: Bool { eventID.hasPrefix("~") }
+
+	/// True for messages that the backend hasn't created an event for yet.
+	public var isPlaceholder: Bool { rowID < EventRowID.min / 2 }
 
 	public var realSendError: String? {
 		sendError == "not sent" ? nil : sendError
