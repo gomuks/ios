@@ -843,6 +843,112 @@ final class ScreenshotTests: XCTestCase {
 		XCTAssertTrue(app.navigationBars["Create room"].waitForNonExistence(timeout: 5))
 	}
 
+	func testRoomDataExplorers() throws {
+		try openRoom()
+		app.buttons["room-header"].firstMatch.tap()
+		let type = "fi.mau.gomuks.ui_test"
+		openExplorer("Room state")
+		screenshot("room-state")
+		createEvent(in: "New state event", type: type, stateKey: "meow")
+		editEvent(in: "Edit state event", type: type, screenshotName: "state-event")
+		app.navigationBars[type].buttons["BackButton"].tap()
+		app.navigationBars["Room state"].buttons["BackButton"].tap()
+
+		openExplorer("Room account data")
+		createEvent(in: "New account data", type: type)
+		screenshot("room-account-data")
+		editEvent(in: "Edit account data", type: type, screenshotName: "room-account-data")
+	}
+
+	/// Nothing is actually saved, as `GOMUKS_WRITE_ROOM` blocks it.
+	func testAccountDataExplorer() throws {
+		try XCTSkipUnless(environment["GOMUKS_WRITE_ROOM"] != nil, "Changing account data isn't blocked")
+		XCTAssertTrue(app.buttons["Create room"].waitForExistence(timeout: 30))
+		sleep(3)
+		if !app.buttons["Settings"].exists {
+			app.navigationBars.buttons.firstMatch.tap()
+			XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
+		}
+		app.buttons["Settings"].tap()
+		openExplorer("Account data")
+		screenshot("account-data")
+		scroll(to: app.buttons["m.push_rules"])
+		app.buttons["m.push_rules"].tap()
+		XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+		app.buttons["Edit"].tap()
+		XCTAssertTrue(app.navigationBars["Edit account data"].waitForExistence(timeout: 10))
+		sleep(1)
+		screenshot("account-data-editor")
+		app.navigationBars["Edit account data"].buttons.element(boundBy: 0).tap()
+		app.navigationBars["m.push_rules"].buttons["BackButton"].tap()
+
+		app.buttons["New event"].tap()
+		app.textFields["Event type"].tap()
+		app.textFields["Event type"].typeText("m.push_rules")
+		XCTAssertTrue(app.staticTexts["This already exists. Saving will replace its current content."]
+			.waitForExistence(timeout: 5))
+		app.textFields["Event type"].typeText("_test")
+		app.navigationBars["New account data"].buttons.element(boundBy: 1).tap()
+		XCTAssertTrue(app.alerts["Something went wrong"].waitForExistence(timeout: 10))
+		screenshot("account-data-error")
+		app.alerts.buttons.firstMatch.tap()
+		app.navigationBars["New account data"].buttons.element(boundBy: 0).tap()
+		app.buttons["Discard changes"].firstMatch.tap()
+		XCTAssertTrue(app.navigationBars["New account data"].waitForNonExistence(timeout: 5))
+	}
+
+	private func scroll(to element: XCUIElement) {
+		for _ in 0..<8 where !(element.exists && element.isHittable) {
+			app.swipeUp()
+		}
+	}
+
+	private func openExplorer(_ name: String) {
+		scroll(to: app.buttons[name])
+		app.buttons[name].tap()
+		XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 10))
+		sleep(2)
+	}
+
+	private func createEvent(in title: String, type: String, stateKey: String? = nil) {
+		app.buttons["New event"].tap()
+		app.textFields["Event type"].tap()
+		app.textFields["Event type"].typeText(type)
+		if let stateKey {
+			app.textFields["State key"].tap()
+			app.textFields["State key"].typeText(stateKey)
+		}
+		app.navigationBars[title].buttons.element(boundBy: 1).tap()
+		XCTAssertTrue(app.navigationBars[title].waitForNonExistence(timeout: 20))
+	}
+
+	private func editEvent(in title: String, type: String, screenshotName: String) {
+		let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", type)).firstMatch
+		_ = row.waitForExistence(timeout: 5)
+		scroll(to: row)
+		row.tap()
+		XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 5))
+		app.buttons["Edit"].tap()
+		let content = app.textViews["Event content"].exists
+			? app.textViews["Event content"] : app.textFields["Event content"]
+		XCTAssertTrue(content.waitForExistence(timeout: 5))
+		let length = (content.value as? String ?? "").count
+		content.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.95)).tap()
+		content.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: length))
+		let value = "\(Int(Date.now.timeIntervalSince1970))"
+		content.typeText("{\"test\": \"\(value)\"")
+		let save = app.navigationBars[title].buttons.element(boundBy: 1)
+		XCTAssertFalse(save.isEnabled)
+		screenshot("\(screenshotName)-invalid")
+		content.typeText("}")
+		XCTAssertTrue(save.isEnabled)
+		save.tap()
+		XCTAssertTrue(app.navigationBars[title].waitForNonExistence(timeout: 20))
+		XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
+			.waitForExistence(timeout: 20))
+		screenshot("\(screenshotName)-saved")
+	}
+
 	func testInfo() throws {
 		try openRoom()
 		app.buttons["room-header"].firstMatch.tap()
