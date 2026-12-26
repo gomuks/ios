@@ -55,9 +55,10 @@ struct TimelineView: UIViewRepresentable {
 		private var insets = EdgeInsets()
 		private var isLive = true
 		private var handledScrollRequest = 0
-		private var menuSnapshot: UIImage?
+		private var menuSnapshots: [EventRowID: UIImage] = [:]
 		/// The message that's displayed as the preview of a context menu instead of in the timeline.
 		private var liftedEvent: EventRowID?
+		private var liftCount = 0
 		/// Whether the keyboard was closed by the context menu, or something was added to the composer from it.
 		private var hasMovedDuringMenu = false
 		private var activeSwipe: (item: TimelineItem, state: ReplySwipe)?
@@ -408,7 +409,9 @@ struct TimelineView: UIViewRepresentable {
 			_ collectionView: UICollectionView, contextMenuConfiguration configuration: UIContextMenuConfiguration,
 			highlightPreviewForItemAt indexPath: IndexPath
 		) -> UITargetedPreview? {
-			menuSnapshot = nil
+			// The message is still hidden if the closing animation of its previous menu hasn't finished,
+			// which means the old snapshot has to be reused.
+			menuSnapshots = menuSnapshots.filter { $0.key == liftedEvent }
 			return targetedPreview(indexPath)
 		}
 
@@ -441,9 +444,10 @@ struct TimelineView: UIViewRepresentable {
 				setLifted(nil)
 				return
 			}
-			let lifted = liftedEvent
+			// Another menu can be opened before the animation finishes, even for the same message.
+			let lift = liftCount
 			animator.addCompletion { [weak self] in
-				if self?.liftedEvent == lifted {
+				if self?.liftCount == lift {
 					self?.setLifted(nil)
 				}
 			}
@@ -456,6 +460,7 @@ struct TimelineView: UIViewRepresentable {
 				}
 			}
 			liftedEvent = id
+			liftCount += 1
 			hasMovedDuringMenu = false
 		}
 
@@ -476,16 +481,18 @@ struct TimelineView: UIViewRepresentable {
 
 		/// Creates a preview outside of the flipped view, as it would be displayed upside down otherwise.
 		private func targetedPreview(_ indexPath: IndexPath) -> UITargetedPreview? {
-			guard let cell = collectionView.cellForItem(at: indexPath), container.window != nil else {
+			guard let cell = collectionView.cellForItem(at: indexPath), let id = item(at: indexPath)?.id,
+				container.window != nil
+			else {
 				return nil
 			}
 			let frame = container.convert(cell.bounds, from: cell)
 			let visible = frame.inset(by: UIEdgeInsets(top: -1, left: 4, bottom: -1, right: 4))
 			// The timeline may already be moving when the menu closes, so a new snapshot could have the wrong content.
-			let snapshot = menuSnapshot ?? UIGraphicsImageRenderer(bounds: visible).image { _ in
+			let snapshot = menuSnapshots[id] ?? UIGraphicsImageRenderer(bounds: visible).image { _ in
 				container.drawHierarchy(in: container.bounds, afterScreenUpdates: false)
 			}
-			menuSnapshot = snapshot
+			menuSnapshots[id] = snapshot
 			let view = UIImageView(image: snapshot)
 			let parameters = UIPreviewParameters()
 			parameters.backgroundColor = .systemBackground
