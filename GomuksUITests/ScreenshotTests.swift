@@ -762,8 +762,8 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("create-room-error")
 		app.alerts.buttons.firstMatch.tap()
 		app.navigationBars["Create room"].buttons.firstMatch.tap()
-		XCTAssertTrue(app.buttons["Discard"].waitForExistence(timeout: 5))
-		app.buttons["Discard"].tap()
+		XCTAssertTrue(app.buttons["Discard room"].waitForExistence(timeout: 5))
+		app.buttons["Discard room"].tap()
 		XCTAssertTrue(app.navigationBars["Create room"].waitForNonExistence(timeout: 5))
 	}
 

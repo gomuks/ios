@@ -13,7 +13,6 @@ struct RoomEditor: View {
 	@State private var newAvatar: Attachment?
 	@State private var pickedPhoto: PhotosPickerItem?
 	@State private var isPickingPhoto = false
-	@State private var isConfirmingDiscard = false
 	@State private var isSaving = false
 	@State private var errorMessage: String?
 
@@ -105,17 +104,7 @@ struct RoomEditor: View {
 	@ToolbarContentBuilder
 	private var toolbar: some ToolbarContent {
 		ToolbarItem(placement: .cancellationAction) {
-			Button(role: .cancel) {
-				if hasChanges {
-					isConfirmingDiscard = true
-				} else {
-					dismiss()
-				}
-			}
-			.disabled(isSaving)
-			.confirmationDialog("Discard changes?", isPresented: $isConfirmingDiscard) {
-				Button("Discard changes", role: .destructive) { dismiss() }
-			}
+			DiscardButton(title: "Discard changes", hasChanges: hasChanges).disabled(isSaving)
 		}
 		ToolbarItem(placement: .confirmationAction) {
 			if isSaving {

@@ -3,9 +3,7 @@ import SwiftUI
 
 struct CreateRoomView: View {
 	@Environment(Session.self) private var session
-	@Environment(\.dismiss) private var dismiss
 	@State private var draft = RoomDraft()
-	@State private var isConfirmingDiscard = false
 	@State private var isCreating = false
 	@FocusState private var focusedInvite: UUID?
 
@@ -87,17 +85,7 @@ struct CreateRoomView: View {
 	@ToolbarContentBuilder
 	private var toolbar: some ToolbarContent {
 		ToolbarItem(placement: .cancellationAction) {
-			Button(role: .cancel) {
-				if hasChanges {
-					isConfirmingDiscard = true
-				} else {
-					dismiss()
-				}
-			}
-			.disabled(isCreating)
-			.confirmationDialog("Discard room?", isPresented: $isConfirmingDiscard) {
-				Button("Discard", role: .destructive) { dismiss() }
-			}
+			DiscardButton(title: "Discard room", hasChanges: hasChanges).disabled(isCreating)
 		}
 		ToolbarItem(placement: .confirmationAction) {
 			if isCreating {
