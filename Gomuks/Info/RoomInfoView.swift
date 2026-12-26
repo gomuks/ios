@@ -80,6 +80,7 @@ struct RoomInfoView: View {
 					Text(room.roomID).font(.caption.monospaced()).textSelection(.enabled)
 				}
 				NavigationLink("Room state", value: Panel.roomState(room.roomID))
+				NavigationLink("Room account data", value: Panel.accountData(roomID: room.roomID))
 				if let predecessor = meta.predecessorRoomID {
 					Button("Open previous room") {
 						let via = room.stateEvent(EventType.create).map { [MatrixID.serverName($0.sender)] } ?? []

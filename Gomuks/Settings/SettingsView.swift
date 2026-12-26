@@ -45,6 +45,9 @@ struct SettingsView: View {
 					Button("Delete cache", role: .destructive) { Task { await client.deleteCache() } }
 				}
 			}
+			Section("Advanced") {
+				NavigationLink("Account data", value: Panel.accountData(roomID: nil))
+			}
 			Section {
 				Button("Log out of gomuks backend", role: .destructive) { isConfirmingLogout = true }
 					.confirmationDialog(

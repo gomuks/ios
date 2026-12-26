@@ -18,6 +18,10 @@ enum Panel: Hashable, Identifiable {
 	case source(roomID: String, EventRowID)
 	case editHistory(roomID: String, EventRowID)
 	case roomState(String)
+	case stateEvent(roomID: String, type: String, stateKey: String)
+	/// Global account data is shown if the room ID is nil.
+	case accountData(roomID: String?)
+	case accountDataContent(roomID: String?, type: String)
 
 	var id: Self { self }
 }

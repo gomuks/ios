@@ -55,13 +55,7 @@ struct RoomEditor: View {
 		.photosPicker(isPresented: $isPickingPhoto, selection: $pickedPhoto, matching: .images)
 		.onChange(of: pickedPhoto) { _, item in importPhoto(item) }
 		.onDisappear { newAvatar?.discard() }
-		// The alert of the session can't be presented on top of this sheet.
-		.alert(
-			"Something went wrong", isPresented: Binding { errorMessage != nil } set: { if !$0 { errorMessage = nil } }
-		) {
-		} message: {
-			Text(errorMessage ?? "")
-		}
+		.errorAlert($errorMessage)
 	}
 
 	private var form: some View {

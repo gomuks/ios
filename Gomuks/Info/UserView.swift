@@ -111,8 +111,11 @@ private struct UserProfileSection: View {
 			} else if isLoading {
 				ProgressView().frame(maxWidth: .infinity)
 			}
-			if let room, let member = room.stateEvent(EventType.member, userID) {
-				NavigationLink("Member event", value: Panel.source(roomID: room.roomID, member.rowID))
+			if let room, room.stateEvent(EventType.member, userID) != nil {
+				NavigationLink(
+					"Member event",
+					value: Panel.stateEvent(roomID: room.roomID, type: EventType.member, stateKey: userID)
+				)
 			}
 		}
 	}

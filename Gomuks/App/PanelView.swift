@@ -81,6 +81,20 @@ struct PanelView: View {
 			}
 		case .roomState(let roomID):
 			withRoom(roomID) { RoomStateView(room: $0) }
+		case .stateEvent(let roomID, let type, let stateKey):
+			withRoom(roomID) { StateEventView(room: $0, type: type, stateKey: stateKey) }
+		case .accountData(let roomID):
+			if let roomID {
+				withRoom(roomID) { AccountDataView(room: $0) }
+			} else {
+				AccountDataView(room: nil)
+			}
+		case .accountDataContent(let roomID, let type):
+			if let roomID {
+				withRoom(roomID) { AccountDataContentView(room: $0, type: type) }
+			} else {
+				AccountDataContentView(room: nil, type: type)
+			}
 		}
 	}
 
