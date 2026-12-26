@@ -55,7 +55,8 @@ struct TimelineView: UIViewRepresentable {
 		private let session: Session
 		private let context: RoomContext
 		private let container = UIView()
-		private var collectionView: UICollectionView!
+		private let layout = TimelineLayout()
+		private var collectionView: FlippedCollectionView!
 		private var dataSource: UICollectionViewDiffableDataSource<Int, ItemID>!
 		private var items: [EventRowID: TimelineItem] = [:]
 		private var insets = EdgeInsets()
@@ -68,6 +69,7 @@ struct TimelineView: UIViewRepresentable {
 		private var liftCount = 0
 		/// Whether the keyboard was closed by the context menu, or something was added to the composer from it.
 		private var hasMovedDuringMenu = false
+		private var resize: TimelineResize?
 		private var activeSwipe: (item: TimelineItem, state: ReplySwipe)?
 		var onReachStart: () -> Void = {}
 		var onReachEnd: () -> Void = {}
@@ -82,7 +84,7 @@ struct TimelineView: UIViewRepresentable {
 		}
 
 		func makeView() -> UIView {
-			collectionView = FlippedCollectionView(frame: .zero, collectionViewLayout: TimelineLayout())
+			collectionView = FlippedCollectionView(frame: .zero, collectionViewLayout: layout)
 			collectionView.transform = Self.flipped
 			collectionView.backgroundColor = .clear
 			collectionView.contentInsetAdjustmentBehavior = .never
@@ -133,6 +135,11 @@ struct TimelineView: UIViewRepresentable {
 			guard let item = items[id] else {
 				return
 			}
+			cell.onResize = { [weak self] change in
+				if self?.context.resizingItem == id {
+					self?.handleResize(id, by: change)
+				}
+			}
 			cell.liftedRect = id == liftedEvent ? menuSnapshots[id]?.rect : nil
 			cell.contentConfiguration = UIHostingConfiguration { [swipe = cell.swipe] in
 				EventRow(item: item, context: context, showsReceipts: showsReceipts, swipe: swipe)
@@ -151,6 +158,27 @@ struct TimelineView: UIViewRepresentable {
 			.margins(.horizontal, 12)
 			.minSize(width: 0, height: 0)
 			cell.backgroundConfiguration = .clear()
+		}
+
+		private func handleResize(_ id: EventRowID, by change: Double) {
+			context.resizingItem = nil
+			guard let indexPath = dataSource.indexPath(for: .event(id)) else {
+				return
+			}
+			layout.heightChange = change
+			resize?.removeSnapshots()
+			let resize = TimelineResize(of: indexPath, by: change, in: collectionView)
+			self.resize = resize
+			let cells = collectionView.visibleCells.compactMap { $0 as? StableCell }
+			for cell in cells {
+				cell.isAnimated = false
+			}
+			collectionView.onLayout = {
+				resize.animate()
+				for cell in cells {
+					cell.isAnimated = true
+				}
+			}
 		}
 
 		// MARK: Updates
@@ -231,12 +259,11 @@ struct TimelineView: UIViewRepresentable {
 
 		/// Inserts a new message that moves from the composer to its place in the timeline.
 		private func fly(_ flight: MessageFlight, _ snapshot: NSDiffableDataSourceSnapshot<Int, ItemID>) {
-			let layout = collectionView.collectionViewLayout as? TimelineLayout
-			layout?.slidesNewMessages = false
+			layout.slidesNewMessages = false
 			UIView.animate(springDuration: Animation.keyboardDuration, bounce: 0, options: .allowUserInteraction) {
 				dataSource.apply(snapshot, animatingDifferences: true)
 			}
-			layout?.slidesNewMessages = true
+			layout.slidesNewMessages = true
 			guard let cell = dataSource.indexPath(for: .event(flight.itemID)).flatMap(collectionView.cellForItem) else {
 				return
 			}
@@ -333,6 +360,7 @@ struct TimelineView: UIViewRepresentable {
 		// MARK: Delegate
 
 		func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+			context.resizingItem = nil
 			// The closing animation of a context menu doesn't follow the timeline, so it has to be cut short.
 			if liftedEvent != nil {
 				for preview in menuPreviews.allObjects {
@@ -539,6 +567,15 @@ struct TimelineView: UIViewRepresentable {
 	///
 	/// There's no API for disabling that, so drags are made to start slightly away from the edge instead.
 	private final class FlippedCollectionView: UICollectionView {
+		/// Called once after the next layout pass.
+		var onLayout: (() -> Void)?
+
+		override func layoutSubviews() {
+			super.layoutSubviews()
+			onLayout?()
+			onLayout = nil
+		}
+
 		override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
 			let shouldBegin = super.gestureRecognizerShouldBegin(recognizer)
 			if shouldBegin, recognizer === panGestureRecognizer {
@@ -553,6 +590,8 @@ struct TimelineView: UIViewRepresentable {
 		private var newMessages: Set<Int> = []
 		/// Whether new messages come from below the timeline rather than being placed directly in their final position.
 		var slidesNewMessages = true
+		/// How much the timeline needs to scroll on the next layout pass to keep the top of a resized item in place.
+		var heightChange = 0.0
 
 		init() {
 			var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
@@ -566,6 +605,17 @@ struct TimelineView: UIViewRepresentable {
 		@available(*, unavailable)
 		required init?(coder: NSCoder) {
 			fatalError("init(coder:) has not been implemented")
+		}
+
+		override func invalidateLayout(with context: UICollectionViewLayoutInvalidationContext) {
+			if let collectionView, heightChange != 0 {
+				let offset = collectionView.contentOffset.y
+				context.contentOffsetAdjustment.y = max(heightChange, -collectionView.contentInset.top - offset)
+				heightChange = 0
+				UIView.performWithoutAnimation { super.invalidateLayout(with: context) }
+			} else {
+				super.invalidateLayout(with: context)
+			}
 		}
 
 		override func prepare(forCollectionViewUpdates updates: [UICollectionViewUpdateItem]) {
@@ -597,6 +647,22 @@ struct TimelineView: UIViewRepresentable {
 	/// which would make the collection view get stuck in a layout loop.
 	private final class StableCell: UICollectionViewCell {
 		let swipe = ReplySwipe()
+		/// Called with the change in height when the content has a different size than the cell.
+		var onResize: (Double) -> Void = { _ in }
+
+		/// Whether changes to the frame can be animated. The content would also be animated if they are.
+		var isAnimated = true
+
+		override func apply(_ attributes: UICollectionViewLayoutAttributes) {
+			if isAnimated {
+				super.apply(attributes)
+			} else {
+				UIView.performWithoutAnimation {
+					super.apply(attributes)
+					layoutIfNeeded()
+				}
+			}
+		}
 
 		/// The part of the cell that's hidden because it's displayed in the preview of a context menu.
 		var liftedRect: CGRect? {
@@ -631,6 +697,8 @@ struct TimelineView: UIViewRepresentable {
 			let preferred = super.preferredLayoutAttributesFitting(attributes)
 			if abs(preferred.size.height - attributes.size.height) < 1 {
 				preferred.size.height = attributes.size.height
+			} else {
+				onResize(preferred.size.height - attributes.size.height)
 			}
 			return preferred
 		}

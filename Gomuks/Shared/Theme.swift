@@ -38,6 +38,8 @@ extension Color {
 }
 
 extension Animation {
+	static let detailsDuration = 0.35
+	static let details = spring(duration: detailsDuration, bounce: 0)
 	static let keyboardDuration = 0.267
 	/// Matches the system keyboard, so that the composer can grow and shrink while the keyboard is moving.
 	static let keyboard = spring(duration: keyboardDuration, bounce: 0)

@@ -48,6 +48,8 @@ struct EventRow: View {
 			.modifier(ReplySwipeEffect(swipe: swipe))
 		}
 		.labelStyle(InlineLabelStyle())
+		// The timeline has to be resized without an animation, so this can't use withAnimation. See TimelineResize.
+		.animation(.details, value: context.expandedDetails(in: item.id).wrappedValue)
 		.task(id: event.sender) { session.client.requestMember(event.sender, in: room) }
 		.accessibilityElement(children: .contain)
 		.accessibilityLabel("\(senderName), \(event.date.timeDescription)")
@@ -116,6 +118,7 @@ struct EventRow: View {
 				ReplyPreview(eventID: replyID, context: context)
 			}
 			EventBody(item: item, room: room)
+				.environment(\.expandedDetails, context.expandedDetails(in: item.id))
 			if !item.isRedacted {
 				MessageButtonList(event: event, context: context)
 				URLPreviewList(event: event, room: room)

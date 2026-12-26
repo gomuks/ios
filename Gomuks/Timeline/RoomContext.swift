@@ -54,6 +54,10 @@ final class RoomContext {
 	/// The message that's about to move from the composer to the timeline.
 	@ObservationIgnored var flight: MessageFlight?
 
+	private var expandedDetails: [EventRowID: Set<Int>] = [:]
+	/// The message whose top should stay in place the next time its height changes.
+	@ObservationIgnored var resizingItem: EventRowID?
+
 	var isAtBottom = true
 	private(set) var isJumping = false
 	private(set) var highlightedEvent: String?
@@ -152,6 +156,18 @@ final class RoomContext {
 			replyTo = event.isFallbackReply ? nil : event.replyTo.flatMap(room.event)
 		}
 		wantsFocus = true
+	}
+
+	// MARK: Details
+
+	/// Rows are recreated when they're scrolled out of view, so they can't store which details blocks are expanded.
+	func expandedDetails(in item: EventRowID) -> Binding<Set<Int>> {
+		Binding {
+			self.expandedDetails[item] ?? []
+		} set: { indexes in
+			self.resizingItem = item
+			self.expandedDetails[item] = indexes
+		}
 	}
 
 	// MARK: Scrolling

@@ -40,6 +40,8 @@ struct RichTextOptions: Equatable {
 
 extension EnvironmentValues {
 	@Entry var richTextOptions = RichTextOptions()
+	/// Overrides where the indexes of expanded details blocks are stored. They're part of the view by default.
+	@Entry var expandedDetails: Binding<Set<Int>>?
 }
 
 enum SpoilerLink {
@@ -87,8 +89,8 @@ private struct BlockView: View {
 			TableView(rows: rows)
 		case .rule:
 			Divider()
-		case .details(let summary, let content):
-			DetailsView(summary: summary, content: content)
+		case .details(let index, let summary, let content):
+			DetailsView(index: index, summary: summary, content: content)
 		case .math(let source):
 			MathBlock(source: source)
 		case .image(let image):
@@ -107,9 +109,13 @@ private struct BlockView: View {
 }
 
 private struct DetailsView: View {
+	let index: Int
 	let summary: [Inline]
 	let content: [RichBlock]
-	@State private var isExpanded = false
+	@State private var isExpandedLocally = false
+	@Environment(\.expandedDetails) private var expandedDetails
+
+	private var isExpanded: Bool { expandedDetails?.wrappedValue.contains(index) ?? isExpandedLocally }
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
@@ -145,7 +151,11 @@ private struct DetailsView: View {
 	}
 
 	private func toggle() {
-		withAnimation { isExpanded.toggle() }
+		if let expandedDetails {
+			expandedDetails.wrappedValue.formSymmetricDifference([index])
+		} else {
+			withAnimation { isExpandedLocally.toggle() }
+		}
 	}
 }
 

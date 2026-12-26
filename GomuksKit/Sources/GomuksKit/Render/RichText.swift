@@ -85,7 +85,8 @@ public indirect enum RichBlock: Hashable, Sendable {
 	case code([CodeToken])
 	case table([[TableCell]])
 	case rule
-	case details(summary: [Inline], content: [RichBlock])
+	/// The index identifies which details block in the message it is.
+	case details(index: Int, summary: [Inline], content: [RichBlock])
 	case math(String)
 	case image(InlineImage)
 }
@@ -123,6 +124,7 @@ private struct RichTextBuilder {
 
 	let preservesWhitespace: Bool
 	private var spoilerCount = 0
+	private var detailsCount = 0
 
 	init(preservesWhitespace: Bool) {
 		self.preservesWhitespace = preservesWhitespace
@@ -194,7 +196,10 @@ private struct RichTextBuilder {
 			let content = element.children.filter { node in
 				if case .element(let child) = node { child.tag != "summary" } else { true }
 			}
+			let index = detailsCount
+			detailsCount += 1
 			collector.append(block: .details(
+				index: index,
 				summary: summary.map { buildInline($0.children, style: style) } ?? [.text("Details", style)],
 				content: build(content, style: style)
 			))

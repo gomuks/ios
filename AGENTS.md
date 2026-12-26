@@ -80,6 +80,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   timeline until pagination reaches the newest message. Don't merge the two: they may have a gap between them.
 * `StableCell` and `redrawVisibleCells` in `TimelineView` work around UIKit and SwiftUI bugs: a crash from endless
   layout passes and new content in existing cells not being drawn. Don't remove them without testing both.
+* Expanding a `<details>` block resizes the timeline instantly and `TimelineResize` animates the other messages to their
+  new places. Animating the actual layout would move the top of the message, as SwiftUI and UIKit aren't exactly in sync.
 * Some modifiers are too slow for list and timeline rows: dialogs and alerts have to be attached to the list instead, and
   `Text.LayoutKey` must only be read for messages that need it. Cells must always be reused for the same type of content.
 * Use `Animation.keyboard` for anything that changes the height of the composer. It often changes along with the

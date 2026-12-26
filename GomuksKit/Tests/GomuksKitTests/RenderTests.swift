@@ -24,7 +24,8 @@ struct RenderTests {
 			<blockquote><p>one</p><p>two</p></blockquote>
 			<ol start="3"><li>a</li><li>b<ul><li>c</li></ul></li></ol>
 			<hr>
-			<details><summary>More</summary>hidden</details>
+			<details><summary>More</summary><details>hidden</details></details>
+			<details>other</details>
 			""")
 		func paragraph(_ text: String) -> RichBlock { .paragraph([.text(text, TextStyle())]) }
 		#expect(text.blocks == [
@@ -37,7 +38,10 @@ struct RenderTests {
 				]),
 			]),
 			.rule,
-			.details(summary: [.text("More", TextStyle())], content: [paragraph("hidden")]),
+			.details(index: 0, summary: [.text("More", TextStyle())], content: [
+				.details(index: 1, summary: [.text("Details", TextStyle())], content: [paragraph("hidden")]),
+			]),
+			.details(index: 2, summary: [.text("Details", TextStyle())], content: [paragraph("other")]),
 		])
 	}
 
