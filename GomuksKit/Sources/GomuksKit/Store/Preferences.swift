@@ -14,7 +14,7 @@ public enum PreferenceKind: Sendable, Hashable {
 	case choice([String])
 }
 
-/// Preferences shared with gomuks web, using the same keys and defaults.
+/// Preferences shared with gomuks web, using the same keys and defaults. Web doesn't support `messageBubbles`.
 /// Preferences that only make sense in a browser are intentionally not listed.
 public enum Preference: String, CaseIterable, Sendable, Identifiable {
 	case sendReadReceipts = "send_read_receipts"
@@ -33,6 +33,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 	case showMembershipEvents = "show_membership_events"
 	case showProfileChanges = "show_profile_changes"
 	case renderURLPreviews = "render_url_previews"
+	case messageBubbles = "message_bubbles"
 	case smallReplies = "small_replies"
 	case smallThreads = "small_threads"
 	case showDateSeparators = "show_date_separators"
@@ -71,8 +72,8 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 
 	public var defaultValue: JSONValue {
 		switch self {
-		case .showMediaPreviews, .autoplayGIFs, .showInviteAvatars, .codeBlockLineWrap, .smallReplies, .hideFingerprint,
-			.pinFavorites, .pinLowPriority, .muteLowPriority, .alphabeticalOrder:
+		case .showMediaPreviews, .autoplayGIFs, .showInviteAvatars, .codeBlockLineWrap, .messageBubbles, .smallReplies,
+			.hideFingerprint, .pinFavorites, .pinLowPriority, .muteLowPriority, .alphabeticalOrder:
 			false
 		case .codeBlockTheme: "auto"
 		case .gifProvider: "klipy"
@@ -106,6 +107,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .showMembershipEvents: "Show membership events"
 		case .showProfileChanges: "Show profile change events"
 		case .renderURLPreviews: "Render URL previews"
+		case .messageBubbles: "Message bubbles"
 		case .smallReplies: "Compact reply style"
 		case .smallThreads: "Compact thread messages"
 		case .showDateSeparators: "Show date separators"
@@ -140,6 +142,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .showMembershipEvents: "Whether membership events should be visible in the timeline."
 		case .showProfileChanges: "Whether profile changes should be visible in the timeline."
 		case .renderURLPreviews: "Whether to show URL previews in the timeline."
+		case .messageBubbles: "Whether to show messages in bubbles, with your own messages on the opposite side."
 		case .smallReplies: "Whether to show replies as a single line above the message."
 		case .smallThreads: "Whether thread messages should only take a single line in the main timeline."
 		case .showDateSeparators: "Whether messages on different days should have a date separator between them."

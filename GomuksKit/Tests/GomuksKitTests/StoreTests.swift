@@ -96,6 +96,34 @@ struct StoreTests {
 		#expect(texts() == ["first", "other", "sent", "output", "more output", "last", "third output"])
 	}
 
+	@Test func showsBubblesOnlyWhenEnabled() throws {
+		#expect(!preferences.bool(.messageBubbles, roomID: "!a"))
+		store.applySync(SyncComplete(["account_data": [
+			"fi.mau.gomuks.preferences": ["content": ["message_bubbles": true]],
+		]]))
+		#expect(preferences.bool(.messageBubbles, roomID: "!a"))
+	}
+
+	@Test func leavesOutBubbles() throws {
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 1)]]])
+		let room = try #require(store.rooms["!a"])
+		let builder = TimelineBuilder(room: room, preferences: preferences)
+		func hasBubble(_ content: JSONValue, _ extra: [String: JSONValue] = [:]) throws -> Bool {
+			let event = try #require(Event(event(1, "", extra.merging(["content": content]) { $1 })))
+			return builder.buildStandalone(event).hasBubble
+		}
+		let text: JSONValue = ["msgtype": "m.text", "body": "🐈"]
+		let sticker: JSONValue = ["body": "cat", "url": "mxc://example.com/a"]
+		#expect(try hasBubble(text))
+		#expect(try !hasBubble(text, ["local_content": ["big_emoji": true]]))
+		#expect(try !hasBubble(sticker, ["type": "m.sticker"]))
+		#expect(try hasBubble(sticker, ["type": "m.sticker", "redacted_by": "$2"]))
+		#expect(try hasBubble(["msgtype": "m.file", "body": "a.txt"]))
+		#expect(try !hasBubble(["msgtype": "m.image", "body": "a.png"]))
+		#expect(try hasBubble(["msgtype": "m.image", "body": "caption", "filename": "a.png"]))
+		#expect(try !hasBubble(["name": "A"], ["type": "m.room.name", "state_key": ""]))
+	}
+
 	@Test func replacesPlaceholderWithoutChangingIdentity() throws {
 		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 1)]]])
 		let room = try #require(store.rooms["!a"])

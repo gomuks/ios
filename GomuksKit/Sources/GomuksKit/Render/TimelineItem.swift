@@ -94,6 +94,23 @@ public struct TimelineItem: Sendable, Identifiable {
 	/// This event and any hidden events after it, whose read receipts should be shown on this event.
 	public internal(set) var receiptEventIDs: [String]
 
+	/// False for content that's displayed without a background in the bubble layout, like stickers and images.
+	public var hasBubble: Bool {
+		switch kind {
+		case .text:
+			return event.localContent?.bigEmoji != true
+		case .media:
+			guard let media = MediaContent(event.content, isSticker: event.type == EventType.sticker) else {
+				return false
+			}
+			return !media.isVisual || MediaContent.hasCaption(event.content)
+		case .state, .hidden:
+			return false
+		default:
+			return true
+		}
+	}
+
 	/// Whether the item has to be rendered again if it was previously displayed as the other item.
 	public func isDisplayedLike(_ other: TimelineItem) -> Bool {
 		event.revision == other.event.revision && kind == other.kind && isRedacted == other.isRedacted

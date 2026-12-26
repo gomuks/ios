@@ -105,6 +105,8 @@ public struct MediaContent: Sendable, Hashable {
 		}
 	}
 
+	public var isVisual: Bool { kind == .image || kind == .video }
+
 	/// The size the media should be displayed at. The dimensions set by the sender are always trusted,
 	/// so that nothing has to move after the media is loaded.
 	public func displaySize(fitting container: CGSize) -> CGSize {
