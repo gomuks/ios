@@ -19,6 +19,6 @@ public struct RedactionReason {
 		let scalars = singleLine.unicodeScalars
 		text = scalars.count > 120 ? String(scalars.prefix(100)) + "[…]" : singleLine
 		let powerLevels = room.powerLevels
-		isTrusted = powerLevels.level(of: redaction.sender) > powerLevels.level(for: .redact)
+		isTrusted = powerLevels.can(redaction.sender, .redact)
 	}
 }

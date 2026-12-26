@@ -277,7 +277,7 @@ struct StoreTests {
 			"content": ["users": ["@admin:example.com": 100, "@mod:example.com": 50]],
 		])))], includesMembers: false)
 		#expect(try reason("spam", from: "@admin:example.com")?.isTrusted == true)
-		#expect(try reason("spam", from: "@mod:example.com")?.isTrusted == false)
+		#expect(try reason("spam", from: "@mod:example.com")?.isTrusted == true)
 		#expect(try reason("spam", from: "@you:example.com")?.isTrusted == false)
 		#expect(try reason("spam", from: "@you:example.com", ["redacted_by": "$3"]) == nil)
 		#expect(try reason(" \n ", from: "@you:example.com") == nil)
