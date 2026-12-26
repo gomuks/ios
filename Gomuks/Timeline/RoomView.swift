@@ -253,13 +253,8 @@ struct MessageActions: ViewModifier {
 	@Environment(Session.self) private var session
 	@State private var reason = ""
 
-	private var frequentCustomEmoji: [String] {
-		Array(session.store.frequentEmoji.lazy.filter { $0.hasPrefix("mxc://") }.prefix(24))
-	}
-
 	func body(content: Content) -> some View {
 		content
-			.task(id: frequentCustomEmoji) { await session.loadReactionImages(frequentCustomEmoji) }
 			.sheet(item: $context.buttonPress) { press in
 				CommandForm(
 					invocation: CommandInvocation(press.command), room: context.room,

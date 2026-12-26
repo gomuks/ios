@@ -56,6 +56,8 @@ struct TimelineView: UIViewRepresentable {
 			let image: UIImage
 			/// The part of the cell that's included in the image.
 			let rect: CGRect
+			/// Empty space above the message where the reaction bar is displayed.
+			let headroom: Double
 		}
 
 		private let session: Session
@@ -73,6 +75,7 @@ struct TimelineView: UIViewRepresentable {
 		/// The message that's displayed as the preview of a context menu instead of in the timeline.
 		private var liftedEvent: EventRowID?
 		private var liftCount = 0
+		private var reactionBar: ReactionBarOverlay?
 		/// Whether the keyboard was closed by the context menu, or something was added to the composer from it.
 		private var hasMovedDuringMenu = false
 		private var resize: TimelineResize?
@@ -496,15 +499,30 @@ struct TimelineView: UIViewRepresentable {
 			_ collectionView: UICollectionView, willDisplayContextMenu configuration: UIContextMenuConfiguration,
 			animator: (any UIContextMenuInteractionAnimating)?
 		) {
-			if let indexPath = configuration.identifier as? IndexPath {
-				setLifted(item(at: indexPath)?.id)
+			guard let indexPath = configuration.identifier as? IndexPath, let item = item(at: indexPath) else {
+				return
 			}
+			setLifted(item.id)
+			let menu = EventMenu(item, context, session)
+			guard menu.canReact, let window = collectionView.window, let snapshot = menuSnapshots[item.id] else {
+				return
+			}
+			let model = menu.reactionBar { [weak collectionView] in
+				collectionView?.contextMenuInteraction?.dismissMenu()
+			}
+			let bar = ReactionBarOverlay(model, session: session, in: window)
+			reactionBar?.hide()
+			reactionBar = bar
+			let previewSize = CGSize(width: snapshot.rect.width, height: snapshot.rect.height + snapshot.headroom)
+			Task { await bar.show(abovePreviewOf: previewSize, from: container) }
 		}
 
 		func collectionView(
 			_ collectionView: UICollectionView, willEndContextMenuInteraction configuration: UIContextMenuConfiguration,
 			animator: (any UIContextMenuInteractionAnimating)?
 		) {
+			reactionBar?.hide()
+			reactionBar = nil
 			guard let animator else {
 				setLifted(nil)
 				return
@@ -546,29 +564,36 @@ struct TimelineView: UIViewRepresentable {
 
 		/// Creates a preview outside of the flipped view, as it would be displayed upside down otherwise.
 		private func targetedPreview(_ indexPath: IndexPath) -> UITargetedPreview? {
-			guard let cell = collectionView.cellForItem(at: indexPath), let id = item(at: indexPath)?.id,
+			guard let cell = collectionView.cellForItem(at: indexPath), let item = item(at: indexPath),
 				container.window != nil
 			else {
 				return nil
 			}
 			// The timeline may already be moving when the menu closes, so a new snapshot could have the wrong content.
-			let snapshot = menuSnapshots[id] ?? menuSnapshot(of: cell)
-			menuSnapshots[id] = snapshot
+			let snapshot = menuSnapshots[item.id] ?? menuSnapshot(of: cell, item)
+			menuSnapshots[item.id] = snapshot
 			let frame = container.convert(snapshot.rect, from: cell)
 			let content = UIImageView(image: snapshot.image)
 			content.backgroundColor = .systemBackground.resolvedColor(with: container.traitCollection)
 			menuPreviews.add(content)
 			// Only subviews of the preview can be hidden while it's being animated.
-			let view = UIView(frame: content.bounds)
+			let headroom = snapshot.headroom
+			let view = UIView(frame: CGRect(x: 0, y: 0, width: frame.width, height: frame.height + headroom))
+			content.frame.origin.y = headroom
+			content.layer.cornerRadius = 16
+			content.layer.cornerCurve = .continuous
+			content.clipsToBounds = true
 			view.addSubview(content)
 			let parameters = UIPreviewParameters()
 			parameters.backgroundColor = .clear
-			parameters.visiblePath = UIBezierPath(roundedRect: view.bounds, cornerRadius: 16)
-			let target = UIPreviewTarget(container: container, center: CGPoint(x: frame.midX, y: frame.midY))
+			parameters.visiblePath = UIBezierPath(rect: view.bounds)
+			parameters.shadowPath = UIBezierPath(roundedRect: content.frame, cornerRadius: 16)
+			let center = CGPoint(x: frame.midX, y: frame.midY - headroom / 2)
+			let target = UIPreviewTarget(container: container, center: center)
 			return UITargetedPreview(view: view, parameters: parameters, target: target)
 		}
 
-		private func menuSnapshot(of cell: UICollectionViewCell) -> MenuSnapshot {
+		private func menuSnapshot(of cell: UICollectionViewCell, _ item: TimelineItem) -> MenuSnapshot {
 			let frame = container.convert(cell.bounds, from: cell)
 				.inset(by: UIEdgeInsets(top: -1, left: 4, bottom: -1, right: 4))
 			// Parts of long messages that are outside the screen haven't been drawn.
@@ -577,7 +602,11 @@ struct TimelineView: UIViewRepresentable {
 			let image = UIGraphicsImageRenderer(bounds: rect).image { _ in
 				container.drawHierarchy(in: container.bounds, afterScreenUpdates: false)
 			}
-			return MenuSnapshot(image: image, rect: cell.convert(rect, from: container))
+			let canReact = EventMenu(item, context, session).canReact
+			return MenuSnapshot(
+				image: image, rect: cell.convert(rect, from: container),
+				headroom: canReact ? ReactionBar.height + ReactionBar.spacing : 0
+			)
 		}
 	}
 

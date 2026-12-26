@@ -587,6 +587,82 @@ final class ScreenshotTests: XCTestCase {
 		}
 	}
 
+	func testReactionBar() throws {
+		try openRoom()
+		sleep(2)
+		let timeline = app.collectionViews["timeline"]
+		for (name, y) in [("bottom", 0.84), ("middle", 0.5), ("top", 0.17)] {
+			timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).press(forDuration: 1)
+			let more = app.buttons["More reactions"]
+			XCTAssertTrue(more.waitForExistence(timeout: 5))
+			sleep(1)
+			screenshot("reaction-bar-\(name)")
+			XCTAssertTrue(more.isHittable)
+			if name == "top" {
+				more.tap()
+				XCTAssertTrue(app.navigationBars["Emoji"].waitForExistence(timeout: 5))
+			} else {
+				app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.92)).tap()
+			}
+			XCTAssertTrue(more.waitForNonExistence(timeout: 5))
+			sleep(1)
+		}
+		app.buttons["Close"].firstMatch.tap()
+		sleep(1)
+
+		let message = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+		message.press(forDuration: 1)
+		let more = app.buttons["More reactions"]
+		XCTAssertTrue(more.waitForExistence(timeout: 5))
+		sleep(1)
+		let frame = more.frame
+		app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.92)).tap()
+		XCTAssertTrue(more.waitForNonExistence(timeout: 5))
+		sleep(1)
+		let target = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+		message.press(forDuration: 1.5, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.5)
+		XCTAssertTrue(app.navigationBars["Emoji"].waitForExistence(timeout: 5))
+	}
+
+	func testReactingFromBar() throws {
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+		composer.tap()
+		let id = "UI test \(Int(Date.now.timeIntervalSince1970))"
+		composer.typeText(id + String(repeating: " long message", count: 150))
+		app.buttons["send"].tap()
+		let sent = timeline.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", id)).firstMatch
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		sleep(4)
+		let message = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+		message.press(forDuration: 1)
+		let heart = app.buttons["❤️"].firstMatch
+		XCTAssertTrue(heart.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("reaction-bar-long")
+		heart.tap()
+		let reaction = timeline.buttons.matching(NSPredicate(format: "label CONTAINS '❤️'")).firstMatch
+		XCTAssertTrue(reaction.waitForExistence(timeout: 15))
+		sleep(2)
+		screenshot("reaction-bar-reacted")
+		timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).press(forDuration: 1)
+		XCTAssertTrue(heart.waitForExistence(timeout: 5))
+		sleep(1)
+		XCTAssertTrue(heart.isSelected)
+		screenshot("reaction-bar-selected")
+		heart.tap()
+		XCTAssertTrue(reaction.waitForNonExistence(timeout: 15))
+		timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).press(forDuration: 1)
+		app.buttons["Open Thread"].tap()
+		XCTAssertTrue(app.navigationBars["Thread"].waitForExistence(timeout: 10))
+		sleep(2)
+		app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 1)
+		XCTAssertTrue(heart.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("reaction-bar-thread")
+	}
+
 	func testSendingReaction() throws {
 		try openRoom()
 		let timeline = app.collectionViews["timeline"]

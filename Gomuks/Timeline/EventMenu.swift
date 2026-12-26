@@ -1,4 +1,3 @@
-import AVFoundation
 import GomuksKit
 import SwiftUI
 
@@ -31,7 +30,7 @@ struct EventMenu {
 	}
 
 	var canReply: Bool { canSend && !isPending && context.editing == nil }
-	private var canReact: Bool { !didFail && !isPending && ownLevel >= powerLevels.level(forEvent: EventType.reaction) }
+	var canReact: Bool { !didFail && !isPending && ownLevel >= powerLevels.level(forEvent: EventType.reaction) }
 
 	private var canEdit: Bool {
 		canSend && !isPending && event.sender == client.userID && event.redactedBy == nil
@@ -52,13 +51,7 @@ struct EventMenu {
 	}
 
 	func build() -> UIMenu {
-		var sections: [UIMenuElement] = []
-		if canReact {
-			sections.append(reactionPalette())
-		}
-		sections.append(section(primaryActions()))
-		sections.append(section(secondaryActions()))
-		sections.append(section(destructiveActions()))
+		let sections = [primaryActions(), secondaryActions(), destructiveActions()].map(section)
 		return UIMenu(title: event.date.fullDescription, children: sections)
 	}
 
@@ -73,39 +66,17 @@ struct EventMenu {
 		condition ? UIAction(title: title, image: UIImage(systemName: icon), attributes: attributes) { _ in handler() } : nil
 	}
 
-	private func reactionPalette() -> UIMenu {
-		var actions = session.store.quickReactions(in: room, count: 5).map { emoji in
-			let isSelected = event.ownReactions[emoji.key]?.isEmpty == false
-			return UIAction(title: emoji.title, image: image(for: emoji), state: isSelected ? .on : .off) { _ in
+	func reactionBar(dismiss: @escaping @MainActor () -> Void) -> ReactionBar.Model {
+		let selected = Set(event.ownReactions.lazy.filter { !$0.value.isEmpty }.map(\.key))
+		return ReactionBar.Model(emoji: session.store.quickReactions(in: room, count: 6), selected: selected) { choice in
+			dismiss()
+			switch choice {
+			case .emoji(let emoji):
 				session.perform { try await client.toggleReaction(emoji.key, shortcode: emoji.name, to: event, in: room) }
+			case .more:
+				context.reactionTarget = event
 			}
 		}
-		actions.append(UIAction(title: "More reactions", image: UIImage(systemName: "face.dashed")) { _ in
-			context.reactionTarget = event
-		})
-		return UIMenu(options: [.displayInline, .displayAsPalette], preferredElementSize: .small, children: actions)
-	}
-
-	private func image(for emoji: Emoji) -> UIImage? {
-		guard emoji.customURI != nil else {
-			return Self.render(emoji.key)
-		}
-		return session.reactionImages[emoji.key].map(Self.render) ?? UIImage(systemName: "photo")
-	}
-
-	private static func render(_ image: UIImage) -> UIImage {
-		let bounds = CGRect(x: 0, y: 0, width: 28, height: 28)
-		return UIGraphicsImageRenderer(bounds: bounds).image { _ in
-			image.draw(in: AVMakeRect(aspectRatio: image.size, insideRect: bounds))
-		}.withRenderingMode(.alwaysOriginal)
-	}
-
-	private static func render(_ emoji: String) -> UIImage {
-		let text = emoji as NSString
-		let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 24)]
-		return UIGraphicsImageRenderer(size: text.size(withAttributes: attributes)).image { _ in
-			text.draw(at: .zero, withAttributes: attributes)
-		}.withRenderingMode(.alwaysOriginal)
 	}
 
 	private func primaryActions() -> [UIAction?] {
