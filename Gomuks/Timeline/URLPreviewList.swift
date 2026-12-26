@@ -26,19 +26,21 @@ struct URLPreviewView: View {
 	let preview: JSONValue
 	let showsImage: Bool
 	var maxImageHeight = 240.0
+	@Environment(Session.self) private var session
 	@State private var isRevealed = false
 
-	private var image: ImageRequest? {
+	private var image: MediaContent? {
 		let encrypted = (preview["beeper:image:encryption"] ?? preview["matrix:image:encryption"])?["url"]?.string
-		return ContentURI(encrypted ?? preview["og:image"]?.string).map {
-			ImageRequest(uri: $0, isEncrypted: encrypted != nil, maxPixelSize: 960)
+		guard let url = encrypted ?? preview["og:image"]?.string else {
+			return nil
 		}
+		return .image(url: url, isEncrypted: encrypted != nil, name: "preview")
 	}
 
 	var body: some View {
 		let link = (preview["og:url"] ?? preview["matrix:matched_url"] ?? preview["matched_url"])?.nonEmptyString
 		let title = preview["og:title"]?.nonEmptyString
-		if title != nil || image != nil {
+		if title != nil || image?.uri != nil {
 			VStack(alignment: .leading, spacing: 4) {
 				if let link, let url = URL(string: link) {
 					Link(destination: url) {
@@ -56,8 +58,8 @@ struct URLPreviewView: View {
 					}
 					description
 				}
-				if let image {
-					imageView(image)
+				if let image, let uri = image.uri {
+					imageView(image, uri: uri)
 				}
 			}
 			.multilineTextAlignment(.leading)
@@ -75,25 +77,33 @@ struct URLPreviewView: View {
 	}
 
 	@ViewBuilder
-	private func imageView(_ request: ImageRequest) -> some View {
+	private func imageView(_ media: MediaContent, uri: ContentURI) -> some View {
 		let width = preview["og:image:width"]?.double ?? 0, height = preview["og:image:height"]?.double ?? 0
 		let ratio = width > 0 && height > 0 ? max(width / height, 0.75) : 16.0 / 9
 		let blurhash = preview["matrix:image:blurhash"]?.nonEmptyString
-		Group {
-			if showsImage || isRevealed {
-				RemoteImage(request: request) { _ in BlurhashView(hash: blurhash) }
+		let isVisible = showsImage || isRevealed
+		Button {
+			if isVisible {
+				ImageViewer.present(media, session: session)
 			} else {
-				Button {
-					withAnimation { isRevealed = true }
-				} label: {
+				withAnimation { isRevealed = true }
+			}
+		} label: {
+			Group {
+				if isVisible {
+					RemoteImage(
+						request: ImageRequest(uri: uri, isEncrypted: media.isEncrypted, maxPixelSize: 960)
+					) { _ in BlurhashView(hash: blurhash) }
+				} else {
 					BlurhashView(hash: blurhash).overlay { Image(systemName: "eye").font(.title3) }
 				}
-				.buttonStyle(.plain)
-				.accessibilityLabel("Show image")
 			}
+			.aspectRatio(ratio, contentMode: .fit)
+			.frame(maxHeight: maxImageHeight)
+			.clipShape(.rect(cornerRadius: 8))
+			.contentShape(.rect(cornerRadius: 8))
 		}
-		.aspectRatio(ratio, contentMode: .fit)
-		.frame(maxHeight: maxImageHeight)
-		.clipShape(.rect(cornerRadius: 8))
+		.buttonStyle(.plain)
+		.accessibilityLabel(isVisible ? "View preview image" : "Show image")
 	}
 }

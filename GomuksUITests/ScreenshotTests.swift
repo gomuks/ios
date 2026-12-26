@@ -434,9 +434,29 @@ final class ScreenshotTests: XCTestCase {
 		XCTAssertTrue(suggestion.waitForNonExistence(timeout: 30))
 		sleep(2)
 		screenshot("preview-draft")
+		openPreviewImage(in: app)
 		app.buttons["send"].tap()
 		sleep(4)
 		screenshot("preview-sent")
+		let timeline = app.collectionViews["timeline"]
+		let hiddenImage = timeline.buttons["Show image"].firstMatch
+		if hiddenImage.exists {
+			hiddenImage.tap()
+		}
+		openPreviewImage(in: timeline)
+		screenshot("preview-closed")
+	}
+
+	private func openPreviewImage(in container: XCUIElement) {
+		let image = container.buttons["View preview image"].firstMatch
+		XCTAssertTrue(image.waitForExistence(timeout: 5))
+		image.tap()
+		let close = app.buttons["Close"].firstMatch
+		XCTAssertTrue(close.waitForExistence(timeout: 5))
+		sleep(2)
+		screenshot("preview-image")
+		close.tap()
+		XCTAssertTrue(close.waitForNonExistence(timeout: 5))
 	}
 
 	func testSendingReaction() throws {

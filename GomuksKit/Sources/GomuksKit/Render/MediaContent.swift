@@ -1,9 +1,15 @@
 import Foundation
 
 extension MediaContent {
-	public static func avatar(url: String, isEncrypted: Bool = false) -> MediaContent? {
-		let source: [String: JSONValue] = isEncrypted ? ["file": ["url": .string(url)]] : ["url": .string(url)]
-		return MediaContent(.object(source.merging(["msgtype": "m.image", "body": "avatar"]) { old, _ in old }))
+	/// An image that isn't from a media message, like an avatar or the image in a URL preview.
+	public static func image(url: String, isEncrypted: Bool = false, name: String) -> MediaContent? {
+		var content: [String: JSONValue] = ["msgtype": "m.image", "body": .string(name)]
+		if isEncrypted {
+			content["file"] = ["url": .string(url)]
+		} else {
+			content["url"] = .string(url)
+		}
+		return MediaContent(.object(content))
 	}
 }
 

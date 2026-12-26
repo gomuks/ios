@@ -8,7 +8,7 @@ struct AvatarButton: View {
 	@Environment(Session.self) private var session
 
 	var body: some View {
-		if let url = avatar.url, let media = MediaContent.avatar(url: url, isEncrypted: avatar.isEncrypted) {
+		if let url = avatar.url, let media = MediaContent.image(url: url, isEncrypted: avatar.isEncrypted, name: "avatar") {
 			Button {
 				ImageViewer.present(media, session: session)
 			} label: {
