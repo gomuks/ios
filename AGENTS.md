@@ -120,6 +120,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   `URLComponents` doesn't escape.
 * The main thread only has 1 MB of stack on devices, but 8 MB in the simulator. `Text` values and views are resolved
   recursively, so nesting them based on message content can crash. `MessageLimitTests` covers this with a limited stack.
+* Donated interactions can't be listed, and the ones from old versions don't have a group. `SessionManager` deletes all of
+  them before adding a second backend, so that removing a backend doesn't have to affect the others.
 * Media players can't use the auth cookie, so they need the URL from `playableMediaURL`.
 * `xcrun simctl push` displays notifications without running the service extension, so changes to it have to be tested
   with real pushes. Notification permission isn't requested when logging in with the UI test environment variables.

@@ -10,6 +10,8 @@ final class SessionManagerTests: XCTestCase {
 	private var connections: [BackendID: FakeConnection] = [:]
 	private var profiles: [BackendProfile] = []
 
+	private var deletedDonations: [String] = []
+
 	private lazy var defaults = UserDefaults(suiteName: suite)!
 
 	override func tearDown() async throws {
@@ -34,7 +36,11 @@ final class SessionManagerTests: XCTestCase {
 	}
 
 	private func reload() -> SessionManager {
-		SessionManager(registry: registry, defaults: defaults) { self.connections[$0.id] }
+		let donations = DonationStore(
+			deleteAll: { self.deletedDonations.append("all") },
+			deleteGroup: { self.deletedDonations.append($0) }
+		)
+		return SessionManager(registry: registry, defaults: defaults, donations: donations) { self.connections[$0.id] }
 	}
 
 	private func wait(until condition: () -> Bool, line: UInt = #line) async throws {
@@ -134,7 +140,7 @@ final class SessionManagerTests: XCTestCase {
 	func testRemovingOnlyAffectsOneBackend() async throws {
 		let backends = [profile("a", .eager), profile("b", .lazy)]
 		for backend in backends {
-			BackendStorage(backend.id).credentials.save(
+			BackendStorage(backend.id).saveLogin(
 				Credentials(server: URL(string: backend.address)!, username: "user", password: "password")
 			)
 		}
@@ -151,6 +157,50 @@ final class SessionManagerTests: XCTestCase {
 		await manager.remove(backends[1].id)
 		XCTAssertNil(manager.current)
 		XCTAssertTrue(registry.load().isEmpty)
+		XCTAssertEqual(deletedDonations, [backends[0].id.rawValue, "all"])
+	}
+
+	func testRemovingOriginalBackendKeepsOtherDonations() async {
+		let donations = DonationStore(
+			deleteAll: { self.deletedDonations.append("all") },
+			deleteGroup: { self.deletedDonations.append($0) }
+		)
+		await ShareSuggestions.clear(.original, from: donations, isLast: false)
+		XCTAssertEqual(deletedDonations, [BackendID.original.rawValue])
+	}
+
+	private func add(
+		_ username: String, to manager: SessionManager, _ server: AuthServer
+	) async throws -> BackendProfile {
+		try await manager.add(server: server.url, username: username, password: "password", connectionMode: .lazy)
+		let backend = try XCTUnwrap(manager.backends.last)
+		profiles.append(backend)
+		return backend
+	}
+
+	func testDeletesLegacyDonationsBeforeAddingSecondBackend() async throws {
+		let server = try await AuthServer()
+		let original = BackendProfile(
+			id: .original, location: .remote(server: URL(string: "https://original.example.com")!), connectionMode: .lazy
+		)
+		connections[.original] = FakeConnection(userID: "@original:example.com")
+		let manager = manager([original])
+		let second = try await add("second", to: manager, server)
+		XCTAssertEqual(deletedDonations, ["all"])
+		XCTAssertEqual(BackendStorage(second.id).credentials.load()?.token, "token-1")
+		_ = try await add("third", to: manager, server)
+		XCTAssertEqual(deletedDonations, ["all"])
+		do {
+			_ = try await add("second", to: manager, server)
+			XCTFail("Added the same backend twice")
+		} catch {}
+		XCTAssertEqual(manager.backends.count, 3)
+	}
+
+	func testKeepsDonationsOfOtherBackendsWhenAdding() async throws {
+		let manager = manager([profile("a", .lazy)])
+		_ = try await add("second", to: manager, try await AuthServer())
+		XCTAssertEqual(deletedDonations, [])
 	}
 
 	func testCountsUnreadOfAllBackends() async throws {

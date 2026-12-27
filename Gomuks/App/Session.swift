@@ -50,6 +50,8 @@ final class Session {
 	var jumpTarget: (roomID: String, eventID: String)?
 
 	private(set) var isConnected = false
+	/// Set when the backend is removed, as actions that are still running must not save anything after that.
+	@ObservationIgnored var isRemoved = false
 	/// The last change to the connection. They're applied one at a time, as pausing isn't immediate.
 	@ObservationIgnored private var connectionChange: Task<Void, Never>?
 	@ObservationIgnored private var roomContexts: [String: RoomContext] = [:]

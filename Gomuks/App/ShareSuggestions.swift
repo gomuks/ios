@@ -40,7 +40,11 @@ enum ShareSuggestions {
 			if let image {
 				intent.setImage(image, forParameterNamed: \.speakableGroupName)
 			}
+			guard !session.isRemoved else {
+				return
+			}
 			let interaction = INInteraction(intent: intent, response: nil)
+			interaction.identifier = UUID().uuidString
 			interaction.direction = .outgoing
 			interaction.groupIdentifier = session.id.rawValue
 			do {
@@ -48,16 +52,33 @@ enum ShareSuggestions {
 			} catch {
 				log.error("Failed to donate message: \(error)")
 			}
+			if session.isRemoved {
+				try? await INInteraction.delete(with: [interaction.identifier])
+			}
 		}
 	}
 
-	static func clear(_ backendID: BackendID) async {
+	static func clear(_ backendID: BackendID, from donations: DonationStore, isLast: Bool) async {
 		savedTargets[backendID] = nil
-		if backendID == .original {
-			// Old versions didn't set the group.
-			try? await INInteraction.deleteAll()
-		} else {
-			try? await INInteraction.delete(with: backendID.rawValue)
+		do {
+			if isLast {
+				try await donations.deleteAll()
+			} else {
+				try await donations.deleteGroup(backendID.rawValue)
+			}
+		} catch {
+			log.error("Failed to delete donations: \(error)")
 		}
 	}
+}
+
+/// Deletes messages that the system has been told about for suggestions.
+struct DonationStore {
+	var deleteAll: @MainActor () async throws -> Void
+	var deleteGroup: @MainActor (String) async throws -> Void
+
+	static let system = DonationStore(
+		deleteAll: { try await INInteraction.deleteAll() },
+		deleteGroup: { try await INInteraction.delete(with: $0) }
+	)
 }

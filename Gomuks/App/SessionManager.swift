@@ -1,7 +1,10 @@
 import Foundation
 import GomuksKit
+import OSLog
 import Observation
 import SwiftUI
+
+private let log = Logger(subsystem: "app.gomuks.ios", category: "sessions")
 
 /// Owns the list of backends and the sessions of the ones that have been opened.
 @MainActor @Observable
@@ -16,11 +19,13 @@ final class SessionManager {
 	@ObservationIgnored private let registry: BackendRegistry
 	@ObservationIgnored private let defaults: UserDefaults
 	@ObservationIgnored private let connect: (BackendProfile) -> (any BackendConnection)?
+	@ObservationIgnored private let donations: DonationStore
 	@ObservationIgnored private var observers: [BackendID: Task<Void, Never>] = [:]
 	@ObservationIgnored private var removal: Task<Void, Never>?
 	@ObservationIgnored private var isActive = false
 
 	private static let selectedKey = "selected_backend"
+	private static let donationsHaveGroupsKey = "donations_have_groups"
 
 	convenience init() {
 		#if DEBUG
@@ -37,11 +42,12 @@ final class SessionManager {
 	}
 
 	init(
-		registry: BackendRegistry, defaults: UserDefaults = .standard,
+		registry: BackendRegistry, defaults: UserDefaults = .standard, donations: DonationStore = .system,
 		connect: @escaping (BackendProfile) -> (any BackendConnection)? = { BackendStorage($0.id).connect(to: $0.location) }
 	) {
 		self.registry = registry
 		self.defaults = defaults
+		self.donations = donations
 		self.connect = connect
 		push = PushManager(registry: registry)
 		loadBackends()
@@ -209,6 +215,7 @@ final class SessionManager {
 		)
 		try await connection.authenticate()
 		let credentials = await connection.credentials
+		await deleteLegacyDonations()
 		// The new backend may use the same storage as a removed one. Nothing after this may suspend.
 		await waitForRemovals()
 		try checkDuplicates(server: server, username: username)
@@ -234,6 +241,19 @@ final class SessionManager {
 		}
 	}
 
+	/// Old versions didn't set the group of donations, so they can't be deleted separately after adding a second backend.
+	private func deleteLegacyDonations() async {
+		guard !defaults.bool(forKey: Self.donationsHaveGroupsKey), backends.allSatisfy({ $0.id == .original }) else {
+			return
+		}
+		do {
+			try await donations.deleteAll()
+			defaults.set(true, forKey: Self.donationsHaveGroupsKey)
+		} catch {
+			log.error("Failed to delete old donations: \(error)")
+		}
+	}
+
 	private func add(_ backend: BackendProfile) {
 		backends.append(backend)
 		registry.save(backends)
@@ -246,6 +266,7 @@ final class SessionManager {
 			return
 		}
 		let session = session(for: id)
+		session?.isRemoved = true
 		observers.removeValue(forKey: id)?.cancel()
 		sessions[id] = nil
 		unreadCounts[id] = nil
@@ -261,7 +282,7 @@ final class SessionManager {
 			await push.deactivate(id, client: session?.client)
 			await session?.destroy()
 			BackendStorage(id).delete(keepingDevicePreferences: isLast)
-			await ShareSuggestions.clear(id)
+			await ShareSuggestions.clear(id, from: donations, isLast: isLast)
 		}
 		removal = task
 		await task.value
