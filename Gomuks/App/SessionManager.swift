@@ -208,6 +208,11 @@ final class SessionManager {
 		}
 	}
 
+	/// Counts of backends with neither notifications nor a permanent connection are hidden, as they'd usually be outdated.
+	func displayedUnreadCount(of backend: BackendProfile) -> Int? {
+		backend.allowsNotifications || backend.connectionMode == .eager ? unreadCounts[backend.id] : nil
+	}
+
 	/// Whether any backend other than the current one has unread notifications.
 	var hasUnreadElsewhere: Bool {
 		backends.contains { $0.id != current?.id && $0.allowsNotifications && unreadCounts[$0.id, default: 0] > 0 }

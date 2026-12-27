@@ -42,7 +42,7 @@ private struct BackendLabel: View {
 			}
 			.lineLimit(1)
 			Spacer(minLength: 0)
-			if let unread = sessions.unreadCounts[backend.id], unread > 0 {
+			if let unread = sessions.displayedUnreadCount(of: backend), unread > 0 {
 				Text(unread, format: .number).foregroundStyle(.tint).bold()
 					.accessibilityLabel("\(unread) unread notifications")
 			}

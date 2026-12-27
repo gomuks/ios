@@ -226,10 +226,16 @@ final class SessionManagerTests: XCTestCase {
 		BackendStorage(backends[2].id).unreadCount.save(5)
 		let manager = manager(backends)
 		XCTAssertTrue(manager.hasUnreadElsewhere)
+		XCTAssertEqual(manager.displayedUnreadCount(of: backends[2]), 5)
 		manager.scenePhaseChanged(to: .active)
 		try await wait { registry.totalUnread() == 3 + 3 + 5 }
 		await manager.setAllowsNotifications(false, for: backends[2].id)
 		XCTAssertEqual(registry.totalUnread(), 6)
+		XCTAssertNil(manager.displayedUnreadCount(of: manager.backends[2]))
+		await manager.setAllowsNotifications(false, for: backends[1].id)
+		XCTAssertEqual(registry.totalUnread(), 3)
+		XCTAssertFalse(manager.hasUnreadElsewhere)
+		XCTAssertEqual(manager.displayedUnreadCount(of: manager.backends[1]), 3)
 		XCTAssertTrue(connections[backends[2].id] != nil && manager.sessions[backends[2].id]?.isConnected != true)
 	}
 }
