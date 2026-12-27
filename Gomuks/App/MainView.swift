@@ -34,8 +34,9 @@ struct MainView: View {
 	private var splitView: some View {
 		NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
 			SpaceList(isCollapsed: fitsAllColumns ? $isSpaceListCollapsed : nil)
-				// The button in the toolbar is aligned with the centered icons at this width.
-				.navigationSplitViewColumnWidth(fitsAllColumns && isSpaceListCollapsed ? 64 : 280)
+				.modifier(AnimatedColumnWidth(
+					width: fitsAllColumns && isSpaceListCollapsed ? SpaceList.collapsedWidth : SpaceList.width
+				))
 		} content: {
 			RoomListView(isCompact: horizontalSizeClass == .compact, filter: session.filter ?? .all)
 		} detail: {
@@ -94,6 +95,20 @@ struct MainView: View {
 		} else {
 			ContentUnavailableView("No room selected", systemImage: "bubble.left.and.bubble.right")
 		}
+	}
+}
+
+/// The system applies changes to the width instantly, so every step of the animation has to be a separate change.
+private struct AnimatedColumnWidth: ViewModifier, Animatable {
+	var width: Double
+
+	nonisolated var animatableData: Double {
+		get { width }
+		set { width = newValue }
+	}
+
+	func body(content: Content) -> some View {
+		content.navigationSplitViewColumnWidth(width)
 	}
 }
 
