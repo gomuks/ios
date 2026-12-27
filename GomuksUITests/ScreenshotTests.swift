@@ -1132,7 +1132,92 @@ final class ScreenshotTests: XCTestCase {
 			app.textFields["State key"].typeText(stateKey)
 		}
 		app.navigationBars[title].buttons.element(boundBy: 1).tap()
+		let replaceAlert = app.alerts["Replace existing content?"]
+		if replaceAlert.waitForExistence(timeout: 5) {
+			screenshot("event-exists")
+			replaceAlert.buttons["Replace"].tap()
+		}
 		XCTAssertTrue(app.navigationBars[title].waitForNonExistence(timeout: 20))
+		// The new content has to be synced before editing it.
+		sleep(3)
+	}
+
+	/// Runs a command as if it was sent by another client.
+	private func execute(_ command: String, _ data: [String: Any]) async throws {
+		let server = try XCTUnwrap(environment["GOMUKS_SERVER"].flatMap(URL.init))
+		func post(_ url: URL, _ body: Data?, _ headers: [String: String]) async throws -> Data {
+			var request = URLRequest(url: url)
+			request.httpMethod = "POST"
+			request.httpBody = body
+			headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+			let (data, response) = try await URLSession.shared.data(for: request)
+			XCTAssertTrue([200, 201].contains((response as? HTTPURLResponse)?.statusCode))
+			return data
+		}
+		let username = environment["GOMUKS_USERNAME"] ?? "", password = environment["GOMUKS_PASSWORD"] ?? ""
+		let basicAuth = Data("\(username):\(password)".utf8).base64EncodedString()
+		let login = try await post(
+			server.appending(path: "_gomuks/auth").appending(queryItems: [
+				.init(name: "output", value: "json"), .init(name: "no_prompt", value: "true"),
+			]),
+			nil, ["Authorization": "Basic \(basicAuth)"]
+		)
+		let token = try XCTUnwrap((JSONSerialization.jsonObject(with: login) as? [String: Any])?["token"] as? String)
+		_ = try await post(
+			server.appending(path: "_gomuks/exec/\(command)"), JSONSerialization.data(withJSONObject: data),
+			["Cookie": "gomuks_auth=\(token)", "Content-Type": "application/json"]
+		)
+	}
+
+	private func replaceContent(_ newContent: String) {
+		let content = app.textViews["Event content"].exists
+			? app.textViews["Event content"] : app.textFields["Event content"]
+		XCTAssertTrue(content.waitForExistence(timeout: 5))
+		let length = (content.value as? String ?? "").count
+		content.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.95)).tap()
+		content.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: length) + newContent)
+	}
+
+	func testEditConflicts() async throws {
+		let room = try XCTUnwrap(environment["GOMUKS_WRITE_ROOM"])
+		let type = "fi.mau.gomuks.ui_test"
+		try openRoom()
+		app.buttons["room-header"].firstMatch.tap()
+		for (explorer, command, title) in [
+			("Room state", "set_state", "Edit state event"),
+			("Room account data", "set_account_data", "Edit account data"),
+		] {
+			var event: [String: Any] = ["room_id": room, "type": type, "content": ["test": "before"]]
+			if command == "set_state" {
+				event["state_key"] = "meow"
+			}
+			try await execute(command, event)
+			openExplorer(explorer)
+			let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", type)).firstMatch
+			scroll(to: row)
+			row.tap()
+			XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'before'")).firstMatch
+				.waitForExistence(timeout: 10))
+			app.buttons["Edit"].tap()
+			replaceContent("{\"test\": \"mine\"}")
+
+			event["content"] = ["test": "theirs"]
+			try await execute(command, event)
+			sleep(3)
+			app.navigationBars[title].buttons.element(boundBy: 1).tap()
+			let alert = app.alerts["Replace newer changes?"]
+			XCTAssertTrue(alert.waitForExistence(timeout: 10))
+			screenshot("\(command)-conflict")
+			alert.buttons["Keep editing"].tap()
+			XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'theirs'")).firstMatch.exists)
+			app.navigationBars[title].buttons.element(boundBy: 1).tap()
+			alert.buttons["Replace"].tap()
+			XCTAssertTrue(app.navigationBars[title].waitForNonExistence(timeout: 20))
+			XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'mine'")).firstMatch
+				.waitForExistence(timeout: 20))
+			app.navigationBars[type].buttons["BackButton"].tap()
+			app.navigationBars[explorer].buttons["BackButton"].tap()
+		}
 	}
 
 	private func editEvent(in title: String, type: String, screenshotName: String) {
@@ -1144,12 +1229,8 @@ final class ScreenshotTests: XCTestCase {
 		app.buttons["Edit"].tap()
 		let content = app.textViews["Event content"].exists
 			? app.textViews["Event content"] : app.textFields["Event content"]
-		XCTAssertTrue(content.waitForExistence(timeout: 5))
-		let length = (content.value as? String ?? "").count
-		content.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.95)).tap()
-		content.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: length))
 		let value = "\(Int(Date.now.timeIntervalSince1970))"
-		content.typeText("{\"test\": \"\(value)\"")
+		replaceContent("{\"test\": \"\(value)\"")
 		let save = app.navigationBars[title].buttons.element(boundBy: 1)
 		XCTAssertFalse(save.isEnabled)
 		screenshot("\(screenshotName)-invalid")
