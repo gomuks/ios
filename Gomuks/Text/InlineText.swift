@@ -157,6 +157,10 @@ struct InlineText: View {
 		if let color = style.backgroundColor {
 			string.backgroundColor = Color(rgb: color)
 		}
+		if style.isPill, style.link != nil {
+			let padding = AttributedString("\u{a0}")
+			string = padding + string + padding
+		}
 		if isHidden(style), let spoiler = style.spoiler {
 			string.link = SpoilerLink.url(spoiler)
 			string.backgroundColor = nil
@@ -166,8 +170,7 @@ struct InlineText: View {
 		if style.isPill, let link = style.link {
 			let identifier = MatrixURI(link)?.identifier ?? ""
 			string.foregroundColor = identifier == session.client.userID ? .white : .sender(identifier)
-			let padding = AttributedString("\u{a0}")
-			return Text(padding + string + padding).customAttribute(PillAttribute(
+			return Text(string).customAttribute(PillAttribute(
 				link: link, color: identifier == session.client.userID ? .red : .sender(identifier).opacity(0.15)
 			))
 		}
