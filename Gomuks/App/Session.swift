@@ -33,6 +33,7 @@ final class Session {
 	let media: MediaLoader
 	let audio = AudioController()
 	let codeThemes: CodeThemeLoader
+	let richTexts = RichTextCache()
 
 	var filter: RoomFilter? = .all
 	var selectedRoomID: String? {

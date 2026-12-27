@@ -38,41 +38,15 @@ struct EventBody: View {
 	}
 }
 
-/// Views are updated much more often than the content of messages, so parsed messages are kept in memory.
-@MainActor
-private enum RichTextCache {
-	private final class Entry {
-		let text: RichText
-		init(_ text: RichText) { self.text = text }
-	}
-
-	private static let cache = {
-		let cache = NSCache<NSString, Entry>()
-		cache.countLimit = 1000
-		return cache
-	}()
-
-	static func text(_ event: Event, from backend: BackendID) -> RichText {
-		// Backends in the same room have different events with the same row ID.
-		let key = "\(backend.rawValue) \(event.roomID) \(event.rowID) \(event.revision)" as NSString
-		if let entry = cache.object(forKey: key) {
-			return entry.text
-		}
-		let text = RichText(event.localContent, fallback: event.content["body"]?.string ?? "")
-		cache.setObject(Entry(text), forKey: key)
-		return text
-	}
-}
-
 struct TextBody: View {
 	let event: Event
 	let room: RoomStore
 	var changes: RichText?
-	@Environment(Client.self) private var client
+	@Environment(Session.self) private var session
 
 	var body: some View {
 		let content = RichTextView(
-			text: changes ?? RichTextCache.text(event, from: client.storage.id), roomID: room.roomID,
+			text: changes ?? session.richTexts.text(event), roomID: room.roomID,
 			bigEmoji: event.localContent?.bigEmoji ?? false
 		)
 		switch event.messageType {
