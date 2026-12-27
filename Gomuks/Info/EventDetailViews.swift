@@ -7,18 +7,39 @@ struct JSONText: View {
 	private var source: String { String(decoding: value.serialized(pretty: true), as: UTF8.self) }
 
 	var body: some View {
-		ScrollView([.horizontal, .vertical]) {
-			Text(source)
-				.font(.footnote.monospaced())
-				.textSelection(.enabled)
-				.fixedSize()
-				.padding()
-		}
-		.defaultScrollAnchor(.topLeading)
-		.toolbar {
-			ToolbarItem(placement: .topBarLeading) {
-				Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = source }
+		SourceText(source: source)
+			.ignoresSafeArea(edges: .bottom)
+			.toolbar {
+				ToolbarItem(placement: .topBarLeading) {
+					Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = source }
+				}
 			}
+	}
+}
+
+/// SwiftUI doesn't draw text at all if it's too large, for example when an event has a long line.
+private struct SourceText: UIViewRepresentable {
+	let source: String
+
+	func makeUIView(context: Context) -> UITextView {
+		// TextKit 2 has the same problem as SwiftUI if a single paragraph is too large.
+		let view = UITextView(usingTextLayoutManager: false)
+		view.isEditable = false
+		view.backgroundColor = .clear
+		view.alwaysBounceVertical = true
+		view.textContainerInset = UIEdgeInsets(top: 16, left: 11, bottom: 16, right: 11)
+		view.adjustsFontForContentSizeCategory = true
+		view.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(
+			for: .monospacedSystemFont(ofSize: 13, weight: .regular)
+		)
+		view.accessibilityIdentifier = "source-text"
+		return view
+	}
+
+	func updateUIView(_ view: UITextView, context: Context) {
+		// Replacing the text clears the selection.
+		if view.text != source {
+			view.text = source
 		}
 	}
 }
