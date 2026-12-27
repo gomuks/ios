@@ -34,6 +34,14 @@ final class MessageLimitTests: XCTestCase {
 		render(repeating: "<hicli-math displaymode=\"inline\" latex=\"x\"></hicli-math> ")
 	}
 
+	func testCustomEmojis() {
+		render(repeating: "<img alt=\"\" src=\"mxc://a.b/c\" class=\"hicli-custom-emoji\">")
+	}
+
+	func testCustomEmojisWithText() {
+		render(repeating: "a<img alt=\"\" src=\"mxc://a.b/c\" class=\"hicli-custom-emoji\">")
+	}
+
 	func testParagraphs() {
 		render(repeating: "<p>a</p>")
 	}

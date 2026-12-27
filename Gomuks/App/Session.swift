@@ -34,6 +34,7 @@ final class Session {
 	let audio = AudioController()
 	let codeThemes: CodeThemeLoader
 	let richTexts = RichTextCache()
+	let inlineImages: InlineImageCache
 
 	var filter: RoomFilter? = .all
 	var selectedRoomID: String? {
@@ -64,6 +65,7 @@ final class Session {
 	init(connection: any BackendConnection, storage: BackendStorage) {
 		client = Client(connection: connection, storage: storage)
 		media = MediaLoader(connection: connection, storage: storage)
+		inlineImages = InlineImageCache(media: media)
 		codeThemes = CodeThemeLoader(connection: connection)
 	}
 

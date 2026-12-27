@@ -94,6 +94,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   that need a pointer and a hardware keyboard, such as `TimelineHover`, which replaces swiping to reply and the reaction bar.
   iPads must keep working with touch, so don't enable them based on the size of the screen. Running on a Mac needs a
   signed build, but `GOMUKS_SIMULATE_MAC` enables the same things in the simulator.
+* SwiftUI takes about 0.3 ms to lay out each image in a `Text`, so `ParagraphPart` separates long runs of custom emojis from
+  the text and `ImageRunView` displays them using layers.
 * Unsupported events must stay visible as hidden events rather than being dropped.
 * Media isn't re-encoded in the app. Conversions are requested from the backend, and unplayable files can be shared.
 
@@ -120,6 +122,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   `URLComponents` doesn't escape.
 * The main thread only has 1 MB of stack on devices, but 8 MB in the simulator. `Text` values and views are resolved
   recursively, so nesting them based on message content can crash. `MessageLimitTests` covers this with a limited stack.
+* SwiftUI and TextKit 2 don't draw text at all if it's too large, and a `Text` with hundreds of interpolated parts is
+  empty. Neither logs an error.
 * Donated interactions can't be listed, and the ones from old versions don't have a group. `SessionManager` deletes all of
   them before adding a second backend, so that removing a backend doesn't have to affect the others.
 * Media players can't use the auth cookie, so they need the URL from `playableMediaURL`.

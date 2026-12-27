@@ -10,15 +10,15 @@ struct InlineText: View {
 	@Environment(\.richTextOptions) private var options
 	@ScaledMetric(relativeTo: .body) private var emojiSize = 20.0
 	@ScaledMetric(relativeTo: .body) private var mathSize = 17.0
-	@State private var images: [ContentURI: UIImage] = [:]
-
-	private static let bigEmojiScale = 2.0
+	@State private var images = InlineImages()
 
 	private var imageURIs: [ContentURI] {
 		options.showsImages ? content.compactMap { inline in
 			if case .image(let image, _) = inline { image.uri } else { nil }
 		} : []
 	}
+
+	private var imageHeight: Double { options.imageHeight(emojiSize: emojiSize) }
 
 	private var hasSpoilers: Bool {
 		content.contains { $0.style.spoiler != nil }
@@ -52,7 +52,7 @@ struct InlineText: View {
 			}
 		}
 		.fixedSize(horizontal: false, vertical: true)
-		.task(id: imageURIs) { await loadImages() }
+		.loadImages(imageURIs, height: imageHeight, into: images)
 	}
 
 	@ViewBuilder
@@ -67,7 +67,7 @@ struct InlineText: View {
 
 	private var text: Text {
 		Text(joining: content.map(render))
-			.font(options.bigEmoji ? .system(size: emojiSize * Self.bigEmojiScale) : font ?? options.font)
+			.font(options.bigEmoji ? .system(size: imageHeight) : font ?? options.font)
 	}
 
 	/// VoiceOver ignores labels inside text, so hidden spoilers have to be replaced instead.
@@ -98,10 +98,10 @@ struct InlineText: View {
 		case .text(let content, let style):
 			return render(content, style)
 		case .image(let image, let style):
-			guard options.showsImages, let loaded = images[image.uri] else {
+			guard options.showsImages, let loaded = icon(image) else {
 				return render(image.alt, style)
 			}
-			let icon = Text(Image(uiImage: loaded))
+			let icon = Text(loaded)
 				.baselineOffset(emojiSize * (options.bigEmoji ? 0 : -0.2))
 				.accessibilityLabel(image.alt)
 			return isHidden(style) ? icon.customAttribute(SpoilerAttribute()) : icon
@@ -174,18 +174,12 @@ struct InlineText: View {
 		return Text(string)
 	}
 
-	private func loadImages() async {
-		let height = emojiSize * (options.bigEmoji ? Self.bigEmojiScale : 1.2)
-		for uri in Set(imageURIs) where images[uri] == nil {
-			guard let loaded = try? await session.media.image(ImageRequest(uri: uri, maxPixelSize: 256)) else {
-				continue
-			}
-			let original = loaded.image.size
-			let scale = min(height / max(original.height, 1), height * 4 / max(original.width, 1))
-			let size = CGSize(width: original.width * scale, height: original.height * scale)
-			images[uri] = UIGraphicsImageRenderer(size: size).image { _ in
-				loaded.image.draw(in: CGRect(origin: .zero, size: size))
-			}
+	/// Returns nil if the image couldn't be loaded.
+	private func icon(_ image: InlineImage) -> Image? {
+		switch images.state(of: image.uri, height: imageHeight, in: session.inlineImages) {
+		case .loaded(let image): Image(uiImage: image)
+		case .loading: Image(size: CGSize(width: imageHeight, height: imageHeight)) { _ in }
+		case .failed: nil
 		}
 	}
 }

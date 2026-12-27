@@ -38,6 +38,8 @@ struct RichTextOptions: Equatable {
 	var showsImages = true
 	var bigEmoji = false
 	var font = Font.body
+
+	func imageHeight(emojiSize: Double) -> Double { emojiSize * (bigEmoji ? 2 : 1.2) }
 }
 
 extension EnvironmentValues {
@@ -72,7 +74,7 @@ private struct BlockView: View {
 	var body: some View {
 		switch block {
 		case .paragraph(let content):
-			InlineText(content: content)
+			ParagraphView(content: content)
 		case .heading(let level, let content):
 			InlineText(content: content, font: Self.headingFont(level))
 				.accessibilityAddTraits(.isHeader)
@@ -118,6 +120,27 @@ private struct BlockView: View {
 		case 2: .title2.bold()
 		case 3: .title3.bold()
 		default: .headline
+		}
+	}
+}
+
+private struct ParagraphView: View {
+	let content: [Inline]
+	@Environment(\.richTextOptions) private var options
+
+	var body: some View {
+		let parts = options.showsImages ? ParagraphPart.split(content) : [.text(content)]
+		if case .text(let content)? = parts.first, parts.count == 1 {
+			InlineText(content: content)
+		} else {
+			VStack(alignment: .leading, spacing: 0) {
+				ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+					switch part {
+					case .text(let content): InlineText(content: content)
+					case .images(let run): ImageRunView(run: run)
+					}
+				}
+			}
 		}
 	}
 }

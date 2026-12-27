@@ -105,6 +105,24 @@ final class MessageBubbleTests: XCTestCase {
 		try await screenshot("bubbles-\(name)-large")
 	}
 
+	func testCustomEmojis() async throws {
+		let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
+			UIColor.systemTeal.setFill()
+			context.cgContext.fillEllipse(in: CGRect(x: 0, y: 0, width: 64, height: 64))
+		}
+		let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+		try XCTUnwrap(image.pngData()).write(to: file)
+		defer { try? FileManager.default.removeItem(at: file) }
+		let uri = try XCTUnwrap(ContentURI("mxc://example.com/emoji"))
+		try await session.media.cache(file, as: ImageRequest(uri: uri, maxPixelSize: 256))
+		let emoji = #"<img alt="" src="mxc://example.com/emoji" class="hicli-inline-img hicli-custom-emoji">"#
+		for sender in [Self.otherUserID, Self.ownUserID] {
+			addHTML("A few \(emoji)\(emoji) in text", from: sender)
+			addHTML("Many:<br>" + String(repeating: emoji, count: 120) + "<br>and text after them", from: sender)
+		}
+		try await screenshots("emojis", height: 900)
+	}
+
 	func testText() async throws {
 		let long = "A longer message that has to be wrapped to multiple lines, as it doesn't fit on a single one."
 		for sender in [Self.otherUserID, Self.ownUserID] {
