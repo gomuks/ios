@@ -21,6 +21,8 @@ struct RoomRow: View {
 
 	private var hidesAvatar: Bool { room.isInvite && !session.preferences.bool(.showInviteAvatars) }
 
+	private var isPinned: Bool { room.favoriteOrder != nil && session.preferences.bool(.pinFavorites) }
+
 	private var preview: Text? {
 		room.previewText.map { text in
 			if let sender = room.previewSenderName, room.dmUserID == nil || sender == "You" {
@@ -43,12 +45,6 @@ struct RoomRow: View {
 						.font(.headline)
 						.fontWeight(room.hasUnreads ? .bold : .medium)
 						.lineLimit(1)
-					if room.favoriteOrder != nil {
-						Image(systemName: "star.fill")
-							.font(.caption2)
-							.foregroundStyle(.yellow)
-							.accessibilityLabel("Favorite")
-					}
 					Spacer(minLength: 8)
 					if let timestamp = room.previewTimestamp {
 						Text(Date(timeIntervalSince1970: Double(timestamp) / 1000).listDescription)
@@ -62,7 +58,7 @@ struct RoomRow: View {
 						.foregroundStyle(.secondary)
 						.lineLimit(style.previewLines)
 					Spacer(minLength: 8)
-					UnreadBadge(room: room)
+					RoomBadge(room: room, isPinned: isPinned)
 				}
 			}
 		}
@@ -76,8 +72,9 @@ struct RoomRow: View {
 	}
 }
 
-private struct UnreadBadge: View {
+private struct RoomBadge: View {
 	let room: RoomListEntry
+	let isPinned: Bool
 
 	private var count: Int {
 		[room.unreadHighlights, room.unreadNotifications, room.unreadMessages].first { $0 > 0 } ?? 0
@@ -100,6 +97,12 @@ private struct UnreadBadge: View {
 			label(Text(count, format: .number)).accessibilityLabel("\(count) unread")
 		} else if room.markedUnread {
 			Circle().fill(color).frame(width: 12, height: 12).accessibilityLabel("Marked as unread")
+		} else if isPinned {
+			Image(systemName: "pin.fill")
+				.font(.footnote)
+				.foregroundStyle(.secondary)
+				.rotationEffect(.degrees(45))
+				.accessibilityLabel("Favorite")
 		}
 	}
 
