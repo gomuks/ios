@@ -1,8 +1,12 @@
 import GomuksKit
 import SwiftUI
 
-/// The row of quick reactions above a message whose context menu is open.
+/// The row of quick reactions next to a message whose context menu is open.
 struct ReactionBar: View {
+	enum Edge {
+		case top, bottom
+	}
+
 	@MainActor @Observable
 	final class Model {
 		enum Choice: Hashable {
@@ -117,8 +121,8 @@ final class ReactionBarOverlay {
 		host.view.removeFromSuperview()
 	}
 
-	/// Shows the bar in the empty space at the top of the preview, which has been created by the given view.
-	func show(abovePreviewOf size: CGSize, from source: UIView) async {
+	/// Shows the bar in the empty space at one end of the preview, which has been created by the given view.
+	func show(at edge: ReactionBar.Edge, ofPreview size: CGSize, from source: UIView) async {
 		guard let view = host.view else {
 			return
 		}
@@ -132,11 +136,13 @@ final class ReactionBarOverlay {
 			return
 		}
 		let safeArea = window.bounds.inset(by: window.safeAreaInsets).insetBy(dx: 8, dy: 0)
-		let origin = displayed?.origin ?? safeArea.origin
+		let preview = displayed ?? safeArea
+		let top = edge == .top ? preview.minY : preview.maxY - ReactionBar.height
 		let width = min(ReactionBar.maxWidth, safeArea.width)
-		// The top of long messages can be outside the screen.
+		// The ends of long messages can be outside the screen.
 		view.frame = CGRect(
-			x: max(min(origin.x, safeArea.maxX - width), safeArea.minX), y: max(origin.y, safeArea.minY),
+			x: max(min(preview.minX, safeArea.maxX - width), safeArea.minX),
+			y: max(min(top, safeArea.maxY - ReactionBar.height), safeArea.minY),
 			width: width, height: ReactionBar.height
 		)
 		window.addSubview(view)

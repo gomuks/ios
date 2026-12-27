@@ -59,8 +59,16 @@ struct TimelineView: UIViewRepresentable {
 			let image: UIImage
 			/// The part of the cell that's included in the image.
 			let rect: CGRect
-			/// Empty space above the message where the reaction bar is displayed.
-			let headroom: Double
+			/// Which side of the message has empty space for the reaction bar.
+			let barEdge: ReactionBar.Edge?
+
+			/// The area of the preview in the coordinates of the message.
+			var previewBounds: CGRect {
+				let space = ReactionBar.height + ReactionBar.spacing
+				return CGRect(origin: .zero, size: rect.size).inset(
+					by: UIEdgeInsets(top: barEdge == .top ? -space : 0, left: 0, bottom: barEdge == .bottom ? -space : 0, right: 0)
+				)
+			}
 		}
 
 		private let session: Session
@@ -558,7 +566,9 @@ struct TimelineView: UIViewRepresentable {
 			}
 			setLifted(item.id)
 			let menu = EventMenu(item, context, session)
-			guard menu.canReact, let window = collectionView.window, let snapshot = menuSnapshots[item.id] else {
+			guard menu.canReact, let window = collectionView.window, let snapshot = menuSnapshots[item.id],
+				let barEdge = snapshot.barEdge
+			else {
 				return
 			}
 			let model = menu.reactionBar { [weak collectionView] in
@@ -567,8 +577,7 @@ struct TimelineView: UIViewRepresentable {
 			let bar = ReactionBarOverlay(model, session: session, in: window)
 			reactionBar?.hide()
 			reactionBar = bar
-			let previewSize = CGSize(width: snapshot.rect.width, height: snapshot.rect.height + snapshot.headroom)
-			Task { await bar.show(abovePreviewOf: previewSize, from: container) }
+			Task { await bar.show(at: barEdge, ofPreview: snapshot.previewBounds.size, from: container) }
 		}
 
 		func collectionView(
@@ -631,9 +640,9 @@ struct TimelineView: UIViewRepresentable {
 			content.backgroundColor = .systemBackground.resolvedColor(with: container.traitCollection)
 			menuPreviews.add(content)
 			// Only subviews of the preview can be hidden while it's being animated.
-			let headroom = snapshot.headroom
-			let view = UIView(frame: CGRect(x: 0, y: 0, width: frame.width, height: frame.height + headroom))
-			content.frame.origin.y = headroom
+			let bounds = snapshot.previewBounds
+			let view = UIView(frame: CGRect(origin: .zero, size: bounds.size))
+			content.frame.origin.y = -bounds.minY
 			content.layer.cornerRadius = 16
 			content.layer.cornerCurve = .continuous
 			content.clipsToBounds = true
@@ -642,7 +651,7 @@ struct TimelineView: UIViewRepresentable {
 			parameters.backgroundColor = .clear
 			parameters.visiblePath = UIBezierPath(rect: view.bounds)
 			parameters.shadowPath = UIBezierPath(roundedRect: content.frame, cornerRadius: 16)
-			let center = CGPoint(x: frame.midX, y: frame.midY - headroom / 2)
+			let center = CGPoint(x: frame.midX, y: frame.minY + bounds.midY)
 			let target = UIPreviewTarget(container: container, center: center)
 			return UITargetedPreview(view: view, parameters: parameters, target: target)
 		}
@@ -659,8 +668,17 @@ struct TimelineView: UIViewRepresentable {
 			let canReact = !Platform.isMac && EventMenu(item, context, session).canReact
 			return MenuSnapshot(
 				image: image, rect: cell.convert(rect, from: container),
-				headroom: canReact ? ReactionBar.height + ReactionBar.spacing : 0
+				barEdge: canReact ? reactionBarEdge(forMessageAt: rect) : nil
 			)
+		}
+
+		/// The system places the menu above previews whose center is in the lower half of the window, and lets it cover
+		/// that end of the preview if there isn't enough space. The bar has to be at the other end to stay visible.
+		private func reactionBarEdge(forMessageAt rect: CGRect) -> ReactionBar.Edge {
+			guard let window = container.window else {
+				return .top
+			}
+			return window.convert(rect, from: container).midY > window.bounds.midY ? .bottom : .top
 		}
 	}
 

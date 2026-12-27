@@ -117,7 +117,7 @@ struct EventMenu {
 				session.perform { try await client.resend(event, in: room) }
 			},
 			action("Undo Send", "arrow.uturn.backward", if: didFail) { context.undoSend(event) },
-			// Elsewhere the reaction bar is displayed above the menu.
+			// Elsewhere the reaction bar is displayed next to the message.
 			Platform.isMac ? reactAction : nil,
 			replyAction,
 			threadAction,

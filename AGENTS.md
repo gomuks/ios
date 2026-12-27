@@ -108,8 +108,9 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   timeline until pagination reaches the newest message. Don't merge the two: they may have a gap between them.
 * `StableCell` and `redrawVisibleCells` in `TimelineView` work around UIKit and SwiftUI bugs: a crash from endless
   layout passes and new content in existing cells not being drawn. Don't remove them without testing both.
-* System context menus can't contain custom views, so `ReactionBarOverlay` places the reactions above the menu in the
-  window. The menu preview includes empty space for it, and the bar finds its position by looking for the scaled copy of
+* System context menus can't contain custom views, so `ReactionBarOverlay` places the reactions on top of the menu in
+  the window. The menu preview includes empty space for it on the opposite side of the message from where the menu opens,
+  as the menu covers the other end of tall previews, and the bar finds its position by looking for the scaled copy of
   the preview that the system displays. Run `testReactionBar` and check the screenshots on new iOS versions.
 * Expanding a `<details>` block resizes the timeline instantly and `TimelineResize` animates the other messages to their
   new places. Animating the actual layout would move the top of the message, as SwiftUI and UIKit aren't exactly in sync.

@@ -684,6 +684,9 @@ final class ScreenshotTests: XCTestCase {
 			sleep(1)
 			screenshot("reaction-bar-\(name)")
 			XCTAssertTrue(more.isHittable)
+			for action in ["Reply", "Open Thread"] {
+				XCTAssertFalse(app.buttons[action].firstMatch.frame.intersects(more.frame))
+			}
 			if name == "top" {
 				more.tap()
 				XCTAssertTrue(app.navigationBars["Emoji"].waitForExistence(timeout: 5))
