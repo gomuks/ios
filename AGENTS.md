@@ -114,6 +114,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   the preview that the system displays. Run `testReactionBar` and check the screenshots on new iOS versions.
 * Expanding a `<details>` block resizes the timeline instantly and `TimelineResize` animates the other messages to their
   new places. Animating the actual layout would move the top of the message, as SwiftUI and UIKit aren't exactly in sync.
+* `SidebarResize` animates collapsing the space list the same way: the columns get their final layout instantly and slide
+  into place. Animating the widths makes text move inside the rows and rewraps the timeline during the animation.
 * Some modifiers are too slow for list and timeline rows: dialogs and alerts have to be attached to the list instead, and
   `Text.LayoutKey` must only be read for messages that need it. Cells must always be reused for the same type of content.
 * Use `Animation.keyboard` for anything that changes the height of the composer. It often changes along with the
