@@ -1,7 +1,7 @@
 import GomuksKit
 import SwiftUI
 
-/// Renders avatars into plain images, as menus can't contain custom views.
+/// Renders the avatars of spaces into plain images, as menus can't contain custom views.
 struct SpaceIcons: ViewModifier {
 	@Binding var icons: [String: UIImage]
 	@Environment(Session.self) private var session
@@ -21,29 +21,13 @@ struct SpaceIcons: ViewModifier {
 	func body(content: Content) -> some View {
 		content.task(id: source) {
 			for avatar in source.avatars {
-				icons[avatar.id] = render(avatar, nil)
+				icons[avatar.id] = avatar.rendered(nil, colorScheme: colorScheme, scale: displayScale)
 			}
 			for avatar in source.avatars {
 				if let request = avatar.request, let loaded = try? await session.media.image(request) {
-					icons[avatar.id] = render(avatar, loaded.image)
+					icons[avatar.id] = avatar.rendered(loaded.image, colorScheme: colorScheme, scale: displayScale)
 				}
 			}
 		}
-	}
-
-	private func render(_ avatar: AvatarView, _ image: UIImage?) -> UIImage? {
-		let renderer = ImageRenderer(content: Group {
-			if let image {
-				Image(uiImage: image)
-					.resizable()
-					.scaledToFill()
-					.frame(width: avatar.size, height: avatar.size)
-					.clipShape(.circle)
-			} else {
-				avatar.fallback.frame(width: avatar.size, height: avatar.size)
-			}
-		}.environment(\.colorScheme, colorScheme))
-		renderer.scale = displayScale
-		return renderer.uiImage?.withRenderingMode(.alwaysOriginal)
 	}
 }

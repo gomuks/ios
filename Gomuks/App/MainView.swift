@@ -5,9 +5,14 @@ struct MainView: View {
 	@Bindable var session: Session
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	@State private var compactColumn: NavigationSplitViewColumn
+	@State private var columnVisibility = NavigationSplitViewVisibility.automatic
+	@State private var width = 0.0
+	@AppStorage("collapsed-space-list") private var isSpaceListCollapsed = false
 	@Environment(SessionManager.self) private var sessions
 
 	private var client: Client { session.client }
+	/// On smaller screens, the system hides the space list or displays it on top of the room.
+	private var fitsAllColumns: Bool { horizontalSizeClass == .regular && width >= 1000 }
 
 	init(session: Session) {
 		self.session = session
@@ -24,8 +29,9 @@ struct MainView: View {
 	}
 
 	private var splitView: some View {
-		NavigationSplitView(preferredCompactColumn: $compactColumn) {
-			SpaceList()
+		NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
+			SpaceList(isCollapsed: fitsAllColumns ? $isSpaceListCollapsed : nil)
+				.navigationSplitViewColumnWidth(fitsAllColumns && isSpaceListCollapsed ? 80 : 280)
 		} content: {
 			RoomListView(isCompact: horizontalSizeClass == .compact, filter: session.filter ?? .all)
 		} detail: {
@@ -35,6 +41,16 @@ struct MainView: View {
 			}
 		}
 		.navigationSplitViewStyle(.balanced)
+		.onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
+		.onChange(of: fitsAllColumns) { _, fitsAllColumns in
+			columnVisibility = fitsAllColumns ? .all : .automatic
+		}
+		.onChange(of: columnVisibility) {
+			// The system changes this when the window is resized. The list is only collapsed with the button in it.
+			if fitsAllColumns {
+				columnVisibility = .all
+			}
+		}
 		.onChange(of: session.selectedRoomID) { _, roomID in
 			if roomID != nil {
 				compactColumn = .detail

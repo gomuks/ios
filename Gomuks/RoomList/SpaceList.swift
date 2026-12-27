@@ -3,13 +3,22 @@ import SwiftUI
 
 /// The sidebar for choosing which rooms are shown in the room list.
 struct SpaceList: View {
+	/// Whether only icons are shown, or nil if there isn't enough space for keeping the list visible.
+	let isCollapsed: Binding<Bool>?
 	@Environment(Session.self) private var session
 
 	private var store: StateStore { session.store }
+	private var showsOnlyIcons: Bool { isCollapsed?.wrappedValue ?? false }
 
 	var body: some View {
 		@Bindable var session = session
 		List(selection: $session.filter) {
+			if showsOnlyIcons {
+				SettingsButton(isInToolbar: false)
+					.buttonStyle(.plain)
+					.frame(maxWidth: .infinity)
+					.listRowInsets(EdgeInsets())
+			}
 			Section {
 				row(.all)
 				row(.unread)
@@ -17,21 +26,91 @@ struct SpaceList: View {
 				row(.orphans)
 			}
 			if !store.topLevelSpaces.isEmpty {
-				Section("Spaces") {
-					ForEach(store.topLevelSpaces, id: \.self) { SpaceRow(spaceID: $0, ancestors: []) }
+				Section {
+					ForEach(store.topLevelSpaces, id: \.self) {
+						SpaceRow(spaceID: $0, ancestors: [], showsOnlyIcons: showsOnlyIcons)
+					}
+				} header: {
+					if !showsOnlyIcons {
+						Text("Spaces")
+					}
 				}
 			}
 		}
-		.navigationTitle("gomuks")
+		.navigationTitle(showsOnlyIcons ? "" : "gomuks")
+		.toolbar(removing: isCollapsed == nil ? nil : .sidebarToggle)
 		.toolbar {
-			ToolbarItem(placement: .primaryAction) { SettingsButton() }
+			if !showsOnlyIcons {
+				ToolbarItem(placement: .primaryAction) { SettingsButton() }
+			}
+			if let isCollapsed {
+				ToolbarSpacer(.fixed, placement: .primaryAction)
+				ToolbarItem(placement: .primaryAction) {
+					Button(isCollapsed.wrappedValue ? "Expand sidebar" : "Collapse sidebar", systemImage: "sidebar.leading") {
+						withAnimation { isCollapsed.wrappedValue.toggle() }
+					}
+				}
+			}
 		}
 	}
 
+	@ViewBuilder
 	private func row(_ filter: RoomFilter) -> some View {
-		Label(filter.title(in: store), systemImage: filter.icon)
-			.badge(UnreadBadgeText(counts: store.unreadCounts(filter)).text)
-			.tag(filter)
+		let counts = store.unreadCounts(filter)
+		if showsOnlyIcons {
+			Image(systemName: filter.icon)
+				.font(.title3)
+				.foregroundStyle(.tint)
+				.modifier(IconRow(title: filter.title(in: store), counts: counts))
+				.tag(filter)
+		} else {
+			Label(filter.title(in: store), systemImage: filter.icon)
+				.badge(UnreadBadgeText(counts: counts).text)
+				.tag(filter)
+		}
+	}
+}
+
+/// Displays an icon as the only content of a row in the collapsed list.
+private struct IconRow: ViewModifier {
+	let title: String
+	let counts: UnreadCounts
+
+	private var badge: (count: Int, color: Color)? {
+		if counts.highlights > 0 {
+			(counts.highlights, .red)
+		} else if counts.notifications > 0 {
+			(counts.notifications, .accentColor)
+		} else if counts.messages > 0 {
+			(counts.messages, .gray)
+		} else {
+			nil
+		}
+	}
+
+	func body(content: Content) -> some View {
+		content
+			.frame(width: 36, height: 36)
+			.overlay(alignment: .topTrailing) {
+				if let badge {
+					Text(badge.count > 99 ? "99+" : "\(badge.count)")
+						.font(.caption2.bold().monospacedDigit())
+						.foregroundStyle(.white)
+						.padding(.horizontal, 5)
+						.padding(.vertical, 1)
+						.background(badge.color, in: .capsule)
+						.fixedSize()
+						.offset(x: 8, y: -3)
+				}
+			}
+			// The width of the column is fixed, and larger badges would cover the icons.
+			.dynamicTypeSize(...DynamicTypeSize.xLarge)
+			.frame(maxWidth: .infinity)
+			.listRowInsets(EdgeInsets())
+			.help(title)
+			.accessibilityElement(children: .ignore)
+			.accessibilityLabel(title)
+			.accessibilityValue(badge.map { "\($0.count) unread" } ?? "")
 	}
 }
 
@@ -39,28 +118,38 @@ private struct SpaceRow: View {
 	let spaceID: String
 	/// Spaces can contain each other, so parents have to be tracked to not show them again.
 	let ancestors: Set<String>
+	let showsOnlyIcons: Bool
 	@Environment(Session.self) private var session
 	@State private var isExpanded = false
 
 	var body: some View {
 		let children = session.store.childSpaces(of: spaceID)
 			.filter { !ancestors.contains($0) && $0 != spaceID }
+		let counts = session.store.unreadCounts(.space(spaceID))
 		// A DisclosureGroup would expand instead of opening the space when tapping anywhere on the row.
-		HStack {
-			label
-			Spacer()
-			UnreadBadgeText(counts: session.store.unreadCounts(.space(spaceID))).text?.foregroundStyle(.secondary)
-			if !children.isEmpty {
-				expandButton
+		Group {
+			if showsOnlyIcons {
+				avatar(size: ancestors.isEmpty ? 36 : 28).modifier(IconRow(title: title, counts: counts))
+			} else {
+				HStack {
+					label
+					Spacer()
+					UnreadBadgeText(counts: counts).text?.foregroundStyle(.secondary)
+					if !children.isEmpty {
+						expandButton
+					}
+				}
+				.listRowInsets(.leading, 16 + Double(ancestors.count) * 24)
 			}
 		}
 		.tag(RoomFilter.space(spaceID))
-		.listRowInsets(.leading, 16 + Double(ancestors.count) * 24)
 		.contextMenu {
 			Button("Space Info", systemImage: "info.circle") { session.panel = .room(spaceID) }
 		}
 		if isExpanded {
-			ForEach(children, id: \.self) { SpaceRow(spaceID: $0, ancestors: ancestors.union([spaceID])) }
+			ForEach(children, id: \.self) {
+				SpaceRow(spaceID: $0, ancestors: ancestors.union([spaceID]), showsOnlyIcons: showsOnlyIcons)
+			}
 		}
 	}
 
@@ -78,13 +167,20 @@ private struct SpaceRow: View {
 		.accessibilityLabel(isExpanded ? "Hide subspaces" : "Show subspaces")
 	}
 
+	private var title: String { RoomFilter.space(spaceID).title(in: session.store) }
+
 	private var label: some View {
 		Label {
-			Text(RoomFilter.space(spaceID).title(in: session.store)).lineLimit(1)
+			Text(title).lineLimit(1)
 		} icon: {
-			if let meta = session.store.room(spaceID)?.meta {
-				AvatarView(room: meta, size: 28)
-			}
+			avatar(size: 28)
+		}
+	}
+
+	@ViewBuilder
+	private func avatar(size: Double) -> some View {
+		if let meta = session.store.room(spaceID)?.meta {
+			AvatarView(room: meta, size: size)
 		}
 	}
 }
@@ -129,6 +225,7 @@ extension RoomFilter {
 }
 
 struct SettingsButton: View {
+	var isInToolbar = true
 	@Environment(Session.self) private var session
 	@Environment(SessionManager.self) private var sessions
 
@@ -154,15 +251,18 @@ struct SettingsButton: View {
 	private var label: some View {
 		Group {
 			if let state = session.client.state {
-				AvatarView(id: state.userID, name: state.displayName, url: state.avatarURL, size: 32)
+				let avatar = AvatarView(
+					id: state.userID, name: state.displayName, url: state.avatarURL, size: isInToolbar ? 32 : 36
+				)
+				if isInToolbar, Platform.isMac {
+					ToolbarAvatar(avatar: avatar, showsDot: sessions.hasUnreadElsewhere)
+				} else {
+					avatar
+				}
 			} else {
 				Image(systemName: "gearshape")
 			}
 		}
-		.overlay(alignment: .topTrailing) {
-			if sessions.hasUnreadElsewhere {
-				Circle().fill(.red).frame(width: 10, height: 10)
-			}
-		}
+		.modifier(UnreadDot(isVisible: sessions.hasUnreadElsewhere))
 	}
 }

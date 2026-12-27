@@ -314,6 +314,40 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("preferences")
 	}
 
+	/// Has to be run on an iPad.
+	func testCollapsedSpaceList() throws {
+		XCUIDevice.shared.orientation = .landscapeLeft
+		defer { XCUIDevice.shared.orientation = .portrait }
+		try openRoom()
+		let expand = app.buttons["Expand sidebar"]
+		if expand.exists {
+			expand.tap()
+		}
+		let title = app.staticTexts["Direct Chats"]
+		XCTAssertTrue(title.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("spaces-expanded")
+		app.buttons["Collapse sidebar"].tap()
+		XCTAssertTrue(expand.waitForExistence(timeout: 5))
+		XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+		sleep(1)
+		screenshot("spaces-collapsed")
+		app.descendants(matching: .any)["Direct Chats"].firstMatch.tap()
+		XCTAssertTrue(app.navigationBars["Direct Chats"].waitForExistence(timeout: 5))
+		app.buttons["settings"].firstMatch.tap()
+		XCTAssertTrue(app.staticTexts["Device preferences"].waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("spaces-collapsed-settings")
+		app.buttons["Close"].firstMatch.tap()
+		XCUIDevice.shared.orientation = .portrait
+		sleep(2)
+		screenshot("spaces-portrait")
+		XCUIDevice.shared.orientation = .landscapeLeft
+		XCTAssertTrue(expand.waitForExistence(timeout: 5))
+		expand.tap()
+		XCTAssertTrue(title.waitForExistence(timeout: 5))
+	}
+
 	func testReactionsAndThread() throws {
 		try openRoom()
 		let timeline = app.collectionViews["timeline"]
