@@ -1,5 +1,17 @@
+import GomuksKit
 import SwiftUI
 import UniformTypeIdentifiers
+
+struct ComposerTextActions {
+	let submit: () -> Void
+	let paste: (NSItemProvider) -> Void
+	let drop: (NSItemProvider) -> Void
+	let canDrop: () -> Bool
+	/// These return nil if there's nothing to do.
+	let acceptSuggestion: () -> (() -> Void)?
+	let cancel: () -> (() -> Void)?
+	let editLast: () -> Void
+}
 
 /// A growing text field that also accepts pasted images and videos, which SwiftUI's own text field doesn't support.
 struct ComposerTextView: UIViewRepresentable {
@@ -7,8 +19,9 @@ struct ComposerTextView: UIViewRepresentable {
 	@Binding var isFocused: Bool
 	let placeholder: String
 	let anchors: ComposerAnchors
-	let onSubmit: () -> Void
-	let onPaste: (NSItemProvider) -> Void
+	/// Whether the return key sends the message instead of adding a new line.
+	let sendsOnReturn: Bool
+	let actions: ComposerTextActions
 
 	private static let maxLines = 8.0
 
@@ -19,13 +32,14 @@ struct ComposerTextView: UIViewRepresentable {
 	func makeUIView(context: Context) -> PastingTextView {
 		let view = PastingTextView()
 		view.delegate = context.coordinator
+		view.textDropDelegate = context.coordinator
 		view.font = .preferredFont(forTextStyle: .body)
 		view.adjustsFontForContentSizeCategory = true
 		view.backgroundColor = .clear
 		view.textContainer.lineFragmentPadding = 0
 		view.textContainerInset = UIEdgeInsets(top: 11, left: 16, bottom: 11, right: 4)
 		view.showsVerticalScrollIndicator = false
-		view.keyboardDismissMode = .interactive
+		view.keyboardDismissMode = Platform.isMac ? .none : .interactive
 		view.alwaysBounceVertical = true
 		view.accessibilityIdentifier = "composer"
 		return view
@@ -34,8 +48,12 @@ struct ComposerTextView: UIViewRepresentable {
 	func updateUIView(_ view: PastingTextView, context: Context) {
 		context.coordinator.parent = self
 		anchors.textView = view
-		view.onSubmit = onSubmit
-		view.onPasteMedia = onPaste
+		view.actions = actions
+		let returnKeyType: UIReturnKeyType = sendsOnReturn ? .send : .default
+		if view.returnKeyType != returnKeyType {
+			view.returnKeyType = returnKeyType
+			view.reloadInputViews()
+		}
 		view.placeholder = placeholder
 		if view.text != text {
 			view.text = text
@@ -58,7 +76,7 @@ struct ComposerTextView: UIViewRepresentable {
 	}
 
 	@MainActor
-	final class Coordinator: NSObject, UITextViewDelegate {
+	final class Coordinator: NSObject, UITextViewDelegate, UITextDropDelegate {
 		var parent: ComposerTextView
 		private var isFocused = false
 
@@ -78,6 +96,35 @@ struct ComposerTextView: UIViewRepresentable {
 				} else {
 					view.resignFirstResponder()
 				}
+			}
+		}
+
+		/// Input methods don't insert a line break when return is used for confirming the text being composed.
+		func textView(
+			_ view: UITextView, shouldChangeTextInRanges ranges: [NSValue], replacementText text: String
+		) -> Bool {
+			guard text == "\n", parent.sendsOnReturn, (view as? PastingTextView)?.isInsertingNewline != true else {
+				return true
+			}
+			(parent.actions.acceptSuggestion() ?? parent.actions.submit)()
+			return false
+		}
+
+		func textDroppableView(
+			_ view: any UIView & UITextDroppable, proposalForDrop drop: any UITextDropRequest
+		) -> UITextDropProposal {
+			guard drop.dropSession.items.contains(where: { $0.itemProvider.attachmentType != nil }) else {
+				return drop.suggestedProposal
+			}
+			let proposal = UITextDropProposal(operation: parent.actions.canDrop() ? .copy : .forbidden)
+			proposal.dropPerformer = .delegate
+			return proposal
+		}
+
+		func textDroppableView(_ view: any UIView & UITextDroppable, willPerformDrop drop: any UITextDropRequest) {
+			let provider = drop.dropSession.items.lazy.map(\.itemProvider).first { $0.attachmentType != nil }
+			if let provider, parent.actions.canDrop() {
+				parent.actions.drop(provider)
 			}
 		}
 
@@ -106,8 +153,9 @@ struct ComposerTextView: UIViewRepresentable {
 }
 
 final class PastingTextView: UITextView {
-	var onSubmit: () -> Void = {}
-	var onPasteMedia: (NSItemProvider) -> Void = { _ in }
+	var actions: ComposerTextActions?
+	/// Whether a line break is being added with a key that never sends the message.
+	private(set) var isInsertingNewline = false
 	private let placeholderLabel = UILabel()
 
 	var placeholder: String {
@@ -152,26 +200,76 @@ final class PastingTextView: UITextView {
 	}
 
 	override var keyCommands: [UIKeyCommand]? {
-		let submit = UIKeyCommand(title: "Send", action: #selector(submit), input: "\r", modifierFlags: .command)
-		submit.wantsPriorityOverSystemBehavior = true
-		return (super.keyCommands ?? []) + [submit]
+		var commands = [
+			command("Send", #selector(submit), "\r", .command),
+			command("Send", #selector(submit), "\r", .control),
+		]
+		// The keys are needed by the input method while composing text.
+		if returnKeyType == .send, markedTextRange == nil {
+			commands.append(command("New Line", #selector(insertNewline), "\r", .shift))
+			commands.append(command("New Line", #selector(insertNewline), "\r", .alternate))
+		}
+		if Platform.isMac, markedTextRange == nil {
+			if actions?.acceptSuggestion() != nil {
+				commands.append(command("Accept Suggestion", #selector(acceptSuggestion), "\t"))
+			}
+			if actions?.cancel() != nil {
+				commands.append(command("Cancel", #selector(cancelContext), UIKeyCommand.inputEscape))
+			}
+			if text.isEmpty {
+				commands.append(command("Edit Last Message", #selector(editLast), UIKeyCommand.inputUpArrow))
+			}
+		}
+		return (super.keyCommands ?? []) + commands
+	}
+
+	private func command(
+		_ title: String, _ action: Selector, _ input: String, _ modifiers: UIKeyModifierFlags = []
+	) -> UIKeyCommand {
+		let command = UIKeyCommand(title: title, action: action, input: input, modifierFlags: modifiers)
+		command.wantsPriorityOverSystemBehavior = true
+		return command
 	}
 
 	@objc
 	private func submit() {
-		onSubmit()
+		actions?.submit()
+	}
+
+	@objc
+	private func insertNewline() {
+		isInsertingNewline = true
+		insertText("\n")
+		isInsertingNewline = false
+	}
+
+	@objc
+	private func acceptSuggestion() {
+		actions?.acceptSuggestion()?()
+	}
+
+	@objc
+	private func cancelContext() {
+		actions?.cancel()?()
+	}
+
+	@objc
+	private func editLast() {
+		actions?.editLast()
 	}
 
 	override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-		if action == #selector(paste(_:)), isEditable, UIPasteboard.general.hasImages {
+		if action == #selector(paste(_:)), isEditable,
+			UIPasteboard.general.hasImages
+				|| (Platform.isMac && UIPasteboard.general.itemProviders.contains { $0.pastedType != nil }) {
 			return true
 		}
 		return super.canPerformAction(action, withSender: sender)
 	}
 
 	override func paste(_ sender: Any?) {
-		if let provider = UIPasteboard.general.itemProviders.first(where: { $0.mediaType != nil }) {
-			onPasteMedia(provider)
+		if let provider = UIPasteboard.general.itemProviders.first(where: { $0.pastedType != nil }) {
+			actions?.paste(provider)
 		} else {
 			super.paste(sender)
 		}

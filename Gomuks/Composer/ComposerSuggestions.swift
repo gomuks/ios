@@ -4,6 +4,8 @@ import SwiftUI
 /// Suggests commands, or users, rooms and emoji based on the last word in the composer.
 struct ComposerSuggestions: View {
 	let context: RoomContext
+	/// Whether to indicate that the first suggestion can be chosen with the keyboard.
+	let highlightsFirst: Bool
 	@Environment(Session.self) private var session
 	@State private var members: [RoomMember] = []
 
@@ -56,7 +58,10 @@ struct ComposerSuggestions: View {
 	var body: some View {
 		let commands = commands
 		if !commands.isEmpty {
-			CommandList(commands: commands, room: context.room, onSelect: select)
+			CommandList(
+				commands: commands, room: context.room,
+				highlighted: highlightsFirst && context.command == nil ? commands.first?.id : nil, onSelect: select
+			)
 		} else if context.editing == nil, let invocation = context.command, !invocation.command.parameters.isEmpty {
 			Button {
 				context.commandForm = .init(invocation: invocation)
@@ -73,6 +78,11 @@ struct ComposerSuggestions: View {
 					ForEach(suggestions) { suggestion in
 						Button { select(suggestion) } label: { label(suggestion) }
 							.buttonStyle(.glass)
+							.overlay {
+								if highlightsFirst, suggestion.id == suggestions.first?.id {
+									Capsule().strokeBorder(.tint, lineWidth: 2).allowsHitTesting(false)
+								}
+							}
 					}
 				}
 			}
@@ -85,6 +95,21 @@ struct ComposerSuggestions: View {
 				try? await session.client.loadMembers(context.room)
 				members = await context.room.members()
 			}
+		}
+		.onChange(of: canAccept, initial: true) {
+			context.acceptSuggestion = canAccept ? { acceptFirst() } : nil
+		}
+		.onDisappear { context.acceptSuggestion = nil }
+	}
+
+	/// Commands that have already been written completely are sent instead.
+	private var canAccept: Bool { !suggestions.isEmpty || (context.command == nil && !commands.isEmpty) }
+
+	private func acceptFirst() {
+		if let suggestion = suggestions.first {
+			select(suggestion)
+		} else if context.command == nil, let command = commands.first {
+			select(command)
 		}
 	}
 
@@ -148,6 +173,7 @@ struct ComposerSuggestions: View {
 private struct CommandList: View {
 	let commands: [BotCommand]
 	let room: RoomStore
+	let highlighted: BotCommand.ID?
 	let onSelect: (BotCommand) -> Void
 
 	var body: some View {
@@ -156,6 +182,7 @@ private struct CommandList: View {
 				ForEach(commands) { command in
 					Button { onSelect(command) } label: { label(command) }
 						.buttonStyle(.plain)
+						.background(command.id == highlighted ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear))
 				}
 			}
 			.padding(.vertical, 6)

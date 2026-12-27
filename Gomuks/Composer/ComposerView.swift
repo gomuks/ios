@@ -40,18 +40,14 @@ struct ComposerView: View {
 		client.preferences.bool(.sendBundledURLPreviews, roomID: room.roomID)
 	}
 
-	private var hasPermission: Bool {
-		let type = room.meta.isEncrypted ? EventType.encrypted : EventType.message
-		let powerLevels = room.powerLevels
-		return powerLevels.level(of: client.userID) >= powerLevels.level(forEvent: type)
-	}
+	private var sendsOnReturn: Bool { !client.preferences.bool(.ctrlEnterSend, roomID: room.roomID) }
 
 	var body: some View {
 		VStack(spacing: 8) {
 			if room.meta.isTombstoned {
 				TombstoneBar(room: room)
-			} else if hasPermission {
-				ComposerSuggestions(context: context)
+			} else if context.canSendMessages {
+				ComposerSuggestions(context: context, highlightsFirst: sendsOnReturn)
 				composer
 			} else {
 				Text("You don't have permission to send messages")
@@ -121,6 +117,17 @@ struct ComposerView: View {
 				context.wantsFocus = false
 			}
 		}
+		.onChange(of: context.droppedFile, initial: true) { _, file in
+			if let file {
+				context.droppedFile = nil
+				attach(file)
+			}
+		}
+		.onAppear {
+			if Platform.isMac {
+				context.wantsFocus = true
+			}
+		}
 		.onChange(of: context.draft, initial: true) { _, draft in context.previews.update(text: draft) }
 		.onChange(of: context.draft) { _, draft in updateTyping(isEmpty: draft.isEmpty) }
 		.onDisappear {
@@ -158,7 +165,11 @@ struct ComposerView: View {
 			ComposerTextView(
 				text: $context.draft, isFocused: $isFocused,
 				placeholder: context.attachment == nil ? room.meta.isEncrypted ? "Encrypted message" : "Message" : "Caption",
-				anchors: context.composerAnchors, onSubmit: send, onPaste: paste
+				anchors: context.composerAnchors, sendsOnReturn: sendsOnReturn, actions: .init(
+					submit: send, paste: paste, drop: { context.drop([$0], session: session) },
+					canDrop: { context.canAttach }, acceptSuggestion: { context.acceptSuggestion },
+					cancel: { cancelAction }, editLast: context.editLastMessage
+				)
 			)
 			Button("Emoji", systemImage: "face.smiling") { isPickingEmoji = true }
 				.buttonStyle(.icon(width: 34, height: 44))
@@ -263,15 +274,18 @@ struct ComposerView: View {
 	private func attach(_ attachment: Attachment) {
 		context.attachment?.discard()
 		withAnimation(.keyboard) { context.attachment = attachment }
+		if Platform.isMac {
+			context.wantsFocus = true
+		}
 	}
 
 	private func paste(_ item: NSItemProvider) {
-		guard !context.isEditingSticker, let type = item.mediaType else {
+		guard !context.isEditingSticker, let type = item.pastedType else {
 			return
 		}
 		session.perform {
 			// Files from the clipboard have random names.
-			let name = type.conforms(to: .image) ? "image" : "video"
+			let name = type.conforms(to: .image) ? "image" : type.conforms(to: .movie) ? "video" : "file"
 			attach(try await item.temporaryFile(type, fallbackName: name))
 		}
 	}
@@ -306,6 +320,17 @@ struct ComposerView: View {
 			context.draft += MatrixMarkdown.customEmoji(emoji.name, url: emoji.key)
 		} else {
 			context.draft += emoji.key
+		}
+	}
+
+	/// What the escape key does, or nil if it should be handled by something else.
+	private var cancelAction: (() -> Void)? {
+		if context.editing != nil {
+			{ withAnimation(.keyboard) { context.stopEditing() } }
+		} else if context.replyTo != nil {
+			{ withAnimation(.keyboard) { context.replyTo = nil } }
+		} else {
+			nil
 		}
 	}
 

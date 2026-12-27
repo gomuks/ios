@@ -60,6 +60,7 @@ struct ThreadView: View {
 			}
 		}
 		.task(id: room.typing) { room.typing.forEach { session.client.requestMember($0, in: room) } }
+		.modifier(FileDropTarget(context: context))
 		.modifier(MessageActions(context: context))
 		.task {
 			session.client.requestEvent(rootID, in: room)

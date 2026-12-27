@@ -46,6 +46,8 @@ final class RoomContext {
 	/// Stickers have their own event type, which can't be changed by editing.
 	var isEditingSticker: Bool { editing?.type == EventType.sticker }
 	var attachment: Attachment?
+	/// A temporary copy of a file that was dropped on the room and hasn't been attached yet.
+	var droppedFile: URL?
 	let previews = PreviewDrafts()
 	var reactionTarget: Event?
 	/// The message whose text is being selected.
@@ -56,6 +58,8 @@ final class RoomContext {
 	/// Text from a button that's copied after confirming.
 	var textToCopy: String?
 	var wantsFocus = false
+	/// Fills in the first suggestion for the draft, or nil if there aren't any.
+	@ObservationIgnored var acceptSuggestion: (() -> Void)?
 	/// The thread event that new messages should have as their fallback reply target.
 	@ObservationIgnored var lastThreadEvent: String?
 	@ObservationIgnored var threadEvents: Set<String> = []
@@ -131,6 +135,27 @@ final class RoomContext {
 
 	var canMentionRoom: Bool {
 		draft.contains("@room") && (editing != nil || command == nil)
+	}
+
+	var canSendMessages: Bool {
+		let type = room.meta.isEncrypted ? EventType.encrypted : EventType.message
+		let powerLevels = room.powerLevels
+		return powerLevels.level(of: client.userID) >= powerLevels.level(forEvent: type)
+	}
+
+	var canAttach: Bool { canSendMessages && !room.meta.isTombstoned && !isEditingSticker }
+
+	func canEdit(_ event: Event) -> Bool {
+		event.sender == client.userID && event.redactedBy == nil && !event.isPending && !event.isLocalEcho
+			&& (event.type == EventType.message || event.type == EventType.sticker) && event.relationType != "m.replace"
+			&& (event.realSendError == nil || event.transactionID == nil) && canSendMessages
+	}
+
+	func editLastMessage() {
+		let event = room.visibleTimeline.last { (threadRoot == nil || $0.threadRoot == threadRoot) && canEdit($0) }
+		if let event {
+			startEditing(event)
+		}
 	}
 
 	func reply(to event: Event) {

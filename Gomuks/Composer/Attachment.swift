@@ -126,20 +126,28 @@ extension NSItemProvider {
 
 	@MainActor
 	func temporaryFile(_ type: UTType, fallbackName: String? = nil) async throws -> URL {
+		try await withCheckedThrowingContinuation { continuation in
+			loadTemporaryFile(type, fallbackName: fallbackName) { continuation.resume(with: $0) }
+		}
+	}
+
+	/// Items that were dropped can only be loaded if this is called before the drop handler returns.
+	func loadTemporaryFile(
+		_ type: UTType, fallbackName: String? = nil, completion: @escaping @Sendable (Result<URL, any Error>) -> Void
+	) {
 		let suggestedName = suggestedName ?? fallbackName
-		return try await withCheckedThrowingContinuation { continuation in
-			_ = loadFileRepresentation(for: type) { url, _, error in
-				continuation.resume(with: Result {
-					guard let url else {
-						throw error ?? CocoaError(.fileReadUnknown)
-					}
-					var name = suggestedName ?? url.lastPathComponent
-					if (name as NSString).pathExtension.isEmpty {
-						name += "." + (url.pathExtension.isEmpty ? type.preferredFilenameExtension ?? "" : url.pathExtension)
-					}
-					return try Attachment.temporaryCopy(of: url, named: name.replacing("/", with: "_"))
-				})
-			}
+		_ = loadFileRepresentation(for: type) { url, _, error in
+			completion(Result {
+				guard let url else {
+					throw error ?? CocoaError(.fileReadUnknown)
+				}
+				var name = suggestedName ?? url.lastPathComponent
+				let pathExtension = url.pathExtension.isEmpty ? type.preferredFilenameExtension ?? "" : url.pathExtension
+				if (name as NSString).pathExtension.isEmpty, !pathExtension.isEmpty {
+					name += "." + pathExtension
+				}
+				return try Attachment.temporaryCopy(of: url, named: name.replacing("/", with: "_"))
+			})
 		}
 	}
 }

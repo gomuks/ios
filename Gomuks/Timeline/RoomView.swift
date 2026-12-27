@@ -20,6 +20,7 @@ struct RoomView: View {
 			.onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar { toolbar }
+			.modifier(FileDropTarget(context: context))
 			.modifier(MessageActions(context: context))
 			.task {
 				session.perform { try await client.loadRoomState(room) }
