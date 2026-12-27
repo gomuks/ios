@@ -59,9 +59,7 @@ final class FileDropTests: XCTestCase {
 	}
 
 	private func load(_ provider: NSItemProvider) async throws -> URL {
-		let file = try await withCheckedThrowingContinuation { continuation in
-			provider.loadAttachment { continuation.resume(with: $0) }
-		}
+		let file = try await provider.attachment(try XCTUnwrap(provider.attachmentType))
 		files.append(file.deletingLastPathComponent())
 		return file
 	}
@@ -111,6 +109,29 @@ final class FileDropTests: XCTestCase {
 		XCTAssertNil(context.droppedFile)
 		XCTAssertEqual(context.attachment?.name, "document.pdf")
 		context.attachment?.discard()
+	}
+
+	/// Needs `TEST_RUNNER_GOMUKS_SIMULATE_MAC`, as only images and videos can be pasted on other platforms.
+	func testPastingFiles() async throws {
+		try XCTSkipUnless(Platform.isMac)
+		let context = RoomContext(room: session.client.store.rooms[roomID]!, client: session.client)
+		let view = try await showRoom(context)
+		let source = try Attachment.temporaryFile(named: "file.xyz")
+		files.append(source.deletingLastPathComponent())
+		try Data("original".utf8).write(to: source)
+
+		view.actions?.paste(NSItemProvider(object: source.deletingLastPathComponent() as NSURL))
+		try await Task.sleep(for: .seconds(1))
+		XCTAssertNil(context.attachment)
+		XCTAssertEqual(session.errorMessage, "Folders can't be attached.")
+
+		view.actions?.paste(NSItemProvider(object: source as NSURL))
+		try await Task.sleep(for: .seconds(1))
+		let attachment = try XCTUnwrap(context.attachment)
+		defer { attachment.discard() }
+		XCTAssertEqual(attachment.name, "file.xyz")
+		XCTAssertNotEqual(attachment.file, source)
+		XCTAssertEqual(try String(contentsOf: XCTUnwrap(attachment.file), encoding: .utf8), "original")
 	}
 
 	private func dropInteraction(at view: UIView) throws -> UIDropInteraction {
@@ -176,6 +197,8 @@ final class FileDropTests: XCTestCase {
 		func pressReturn() -> Bool {
 			view.delegate!.textView!(view, shouldChangeTextInRanges: [], replacementText: "\n")
 		}
+		try await session.client.setPreference(.ctrlEnterSend, true, at: .device)
+		try await Task.sleep(for: .seconds(0.5))
 		context.draft = "Text"
 		XCTAssertTrue(pressReturn())
 		XCTAssertEqual(context.draft, "Text")

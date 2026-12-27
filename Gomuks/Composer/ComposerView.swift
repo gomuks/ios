@@ -286,7 +286,7 @@ struct ComposerView: View {
 		session.perform {
 			// Files from the clipboard have random names.
 			let name = type.conforms(to: .image) ? "image" : type.conforms(to: .movie) ? "video" : "file"
-			attach(try await item.temporaryFile(type, fallbackName: name))
+			attach(try await item.attachment(type, fallbackName: name))
 		}
 	}
 

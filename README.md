@@ -66,6 +66,7 @@ in the app are removed whenever it's launched with the environment variables abo
 
 `testDesktopInteraction` enables the interactions for Macs in an iPad simulator using `GOMUKS_SIMULATE_MAC`, which any debug
 build supports. It needs a hardware keyboard, so Device Hub has to be opened right after booting the simulator.
+`FileDropTests/testPastingFiles` is skipped unless `TEST_RUNNER_GOMUKS_SIMULATE_MAC` is set.
 
 Debug builds block all commands that change something outside `GOMUKS_WRITE_ROOM` when it's set.
 Some tests expect specific messages to exist in the room. `testMediaLinks` needs a space-separated list of `mxc://` URIs in

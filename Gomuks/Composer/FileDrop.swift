@@ -22,14 +22,12 @@ extension NSItemProvider {
 	/// The type to load when pasting the item, or nil if it should be pasted as text.
 	var pastedType: UTType? { Platform.isMac ? attachmentType : mediaType }
 
-	/// Copies the item to a temporary file. Must be called before the drop handler returns.
-	func loadAttachment(completion: @escaping @Sendable (Result<URL, any Error>) -> Void) {
-		guard let type = attachmentType else {
-			completion(.failure(CocoaError(.fileReadUnknown)))
-			return
-		}
+	/// Copies the item to a temporary file. Items that were dropped can only be loaded before the drop handler returns.
+	func loadAttachment(
+		_ type: UTType, fallbackName: String? = nil, completion: @escaping @Sendable (Result<URL, any Error>) -> Void
+	) {
 		guard type.conforms(to: .fileURL) else {
-			loadTemporaryFile(type, completion: completion)
+			loadTemporaryFile(type, fallbackName: fallbackName, completion: completion)
 			return
 		}
 		_ = loadObject(ofClass: URL.self) { url, error in
@@ -50,6 +48,13 @@ extension NSItemProvider {
 			})
 		}
 	}
+
+	@MainActor
+	func attachment(_ type: UTType, fallbackName: String? = nil) async throws -> URL {
+		try await withCheckedThrowingContinuation { continuation in
+			loadAttachment(type, fallbackName: fallbackName) { continuation.resume(with: $0) }
+		}
+	}
 }
 
 private struct FolderError: LocalizedError {
@@ -63,7 +68,11 @@ extension UTType {
 extension RoomContext {
 	/// Attaches the first file, as messages can't have more than one.
 	func drop(_ providers: [NSItemProvider], session: Session) {
-		providers.first { $0.attachmentType != nil }?.loadAttachment { result in
+		let item = providers.lazy.compactMap { provider in provider.attachmentType.map { (provider, $0) } }.first
+		guard let (provider, type) = item else {
+			return
+		}
+		provider.loadAttachment(type) { result in
 			Task { @MainActor in
 				switch result {
 				case .success(let file): self.droppedFile = file
