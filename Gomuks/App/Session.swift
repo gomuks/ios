@@ -17,6 +17,7 @@ enum Panel: Hashable, Identifiable {
 	case thread(roomID: String, rootID: String)
 	case source(roomID: String, EventRowID)
 	case editHistory(roomID: String, EventRowID)
+	case reactions(roomID: String, EventRowID)
 	case roomState(String)
 	case stateEvent(roomID: String, type: String, stateKey: String)
 	/// Global account data is shown if the room ID is nil.

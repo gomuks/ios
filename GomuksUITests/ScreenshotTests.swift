@@ -914,6 +914,43 @@ final class ScreenshotTests: XCTestCase {
 		XCTAssertTrue(reaction.waitForNonExistence(timeout: 15))
 	}
 
+	func testReactionDetails() throws {
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		let composer = app.descendants(matching: .any)["composer"].firstMatch
+		let text = "Reaction test \(Int(Date.now.timeIntervalSince1970))"
+		composer.tap()
+		composer.typeText(text)
+		app.buttons["send"].tap()
+		let sent = timeline.staticTexts[text].firstMatch
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		sleep(3)
+		for emoji in ["❤️", "👍️"] {
+			sent.press(forDuration: 1)
+			app.buttons[emoji].firstMatch.tap()
+			sleep(3)
+		}
+
+		sent.press(forDuration: 1)
+		let view = app.buttons["View Reactions"]
+		XCTAssertTrue(view.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("reaction-details-menu")
+		view.tap()
+		XCTAssertTrue(app.navigationBars["Reactions"].waitForExistence(timeout: 5))
+		let list = app.collectionViews["reactions"]
+		let heart = list.staticTexts.matching(NSPredicate(format: "label CONTAINS '❤️'")).firstMatch
+		XCTAssertTrue(heart.waitForExistence(timeout: 10))
+		sleep(2)
+		screenshot("reaction-details")
+
+		try XCTUnwrap(list.cells.allElementsBoundByIndex.first { $0.frame.minY >= heart.frame.maxY }).swipeLeft()
+		app.buttons["Remove"].firstMatch.tap()
+		XCTAssertTrue(heart.waitForNonExistence(timeout: 10))
+		sleep(1)
+		screenshot("reaction-details-removed")
+	}
+
 	func testLogoutAndLogin() throws {
 		XCTAssertTrue(app.buttons["settings"].firstMatch.waitForExistence(timeout: 30))
 		app.buttons["settings"].firstMatch.tap()

@@ -592,6 +592,10 @@ public final class Client {
 		return await EventRevision.history(of: event, edits: edits)
 	}
 
+	public func getReactions(to event: Event, in room: RoomStore) async throws -> [ReactionGroup] {
+		ReactionGroup.groups(of: try await relatedEvents(to: event, in: room, relation: "m.annotation"))
+	}
+
 	public func relatedEvents(to event: Event, in room: RoomStore, relation: String) async throws -> [Event] {
 		let response = try await request("get_related_events", [
 			"room_id": .string(room.roomID), "event_id": .string(event.eventID), "relation_type": .string(relation),

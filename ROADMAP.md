@@ -13,7 +13,6 @@ Features that are missing from the app, roughly in order of importance within ea
 
 ### Messages and search
 * [ ] Searching all rooms, limiting by date and including deleted messages. Only the current room can be searched.
-* [ ] A list of everyone who reacted. Names are only shown per reaction after a long press.
 * [ ] Choosing the link type when sharing: `matrix.to` or `matrix:`, and room ID or alias.
 
 ### Calls and widgets

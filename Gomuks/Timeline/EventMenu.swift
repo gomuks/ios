@@ -33,8 +33,7 @@ struct EventMenu {
 	var canReact: Bool { !didFail && !isPending && ownLevel >= powerLevels.level(forEvent: EventType.reaction) }
 
 	private var canRedact: Bool {
-		event.redactedBy == nil && !isPending && ownLevel >= powerLevels.level(forEvent: EventType.redaction)
-			&& (event.sender == client.userID || ownLevel >= powerLevels.level(for: .redact))
+		event.redactedBy == nil && !isPending && powerLevels.canRedact(client.userID, eventFrom: event.sender)
 	}
 
 	private var hasText: Bool {
@@ -141,6 +140,9 @@ struct EventMenu {
 				if let link = MatrixURI.matrixTo(room.roomID, eventID: event.eventID, via: via) {
 					ShareSheet.present([link])
 				}
+			},
+			action("View Reactions", "face.smiling", if: !item.isRedacted && event.reactions.contains { $0.value > 0 }) {
+				session.panel = .reactions(roomID: room.roomID, event.rowID)
 			},
 			action("Request Key", "key", if: event.decryptionError != nil && event.content["session_id"] != nil) {
 				session.perform { try await client.requestSession(for: event, in: room) }

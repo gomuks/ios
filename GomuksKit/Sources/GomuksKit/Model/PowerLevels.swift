@@ -62,6 +62,10 @@ public struct PowerLevels: Sendable {
 		return own > level(of: target)
 	}
 
+	public func canRedact(_ userID: String, eventFrom sender: String) -> Bool {
+		level(of: userID) >= level(forEvent: EventType.redaction) && (sender == userID || can(userID, .redact))
+	}
+
 	public func settingLevel(of userID: String, to level: Int) -> JSONValue {
 		let users = (content["users"] ?? .object([:]))
 			.setting(userID, level == usersDefault ? nil : .int(Int64(level)))

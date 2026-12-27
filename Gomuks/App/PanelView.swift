@@ -80,6 +80,12 @@ struct PanelView: View {
 					EditHistoryView(context: session.context(for: room), event: event)
 				}
 			}
+		case .reactions(let roomID, let rowID):
+			withRoom(roomID) { room in
+				if let event = room.event(rowID: rowID) {
+					ReactionDetailsView(room: room, event: event)
+				}
+			}
 		case .roomState(let roomID):
 			withRoom(roomID) { RoomStateView(room: $0) }
 		case .stateEvent(let roomID, let type, let stateKey):
