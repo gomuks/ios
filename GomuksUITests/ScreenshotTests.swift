@@ -344,7 +344,10 @@ final class ScreenshotTests: XCTestCase {
 	private func confirmUpload() {
 		let upload = app.buttons["Upload"].firstMatch
 		XCTAssertTrue(upload.waitForExistence(timeout: 20))
+		// Taps are ignored while the sheet is still appearing.
+		sleep(1)
 		upload.tap()
+		XCTAssertTrue(upload.waitForNonExistence(timeout: 5))
 	}
 
 	func testUploadOptions() throws {
