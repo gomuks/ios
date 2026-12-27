@@ -973,6 +973,60 @@ public final class Client {
 		])
 	}
 
+	/// Sends a draft if the current content is still what it's supposed to replace, which is nil for new events.
+	///
+	/// Matrix doesn't have conditional writes, so changes that reach the backend after the check are still overwritten.
+	public func save(
+		_ draft: EventDraft, to destination: EventDraft.Destination, replacing expected: JSONValue?
+	) async throws {
+		let content = try draft.parsedContent()
+		let current: JSONValue?
+		switch destination {
+		case .state(let room):
+			current = try await fetchStateEvent(draft.type, draft.stateKey, in: room)?.content
+		case .accountData:
+			// There's no command for fetching account data, but all changes to it are synced.
+			guard status == .connected, isInitialized else {
+				throw BackendError.command("Can't check for newer changes without being connected. Try again later.")
+			}
+			current = store.content(of: draft, in: destination)
+		}
+		guard current == expected else {
+			throw EventDraft.ConflictError(current: current)
+		}
+		switch destination {
+		case .state(let room):
+			try await setState(draft.type, stateKey: draft.stateKey, content, in: room)
+		case .accountData(let room):
+			try await setAccountData(draft.type, content, roomID: room?.roomID)
+		}
+	}
+
+	/// Gets the current state event from the backend, as the store may be outdated or not have members.
+	func fetchStateEvent(_ type: String, _ stateKey: String, in room: RoomStore) async throws -> Event? {
+		let known = room.stateEvent(type, stateKey)
+		let response = try await request("get_specific_room_state", ["keys": [
+			["room_id": .string(room.roomID), "type": .string(type), "state_key": .string(stateKey)],
+		]])
+		guard let events = response.array else {
+			throw BackendError.invalidResponse
+		}
+		if let json = events.first {
+			guard let event = Event(json) else {
+				throw BackendError.invalidResponse
+			}
+			let isUnchanged = event.rowID == known?.rowID && event.content == known?.content
+			// A newer event may have been synced while waiting for the response.
+			if !isUnchanged, room.stateEvent(type, stateKey)?.rowID == known?.rowID {
+				store.applyState(event)
+			}
+		} else if type == EventType.member, !room.meta.hasMemberList {
+			// The backend may not know about the member either before it has fetched the full list.
+			try await loadMembers(room)
+		}
+		return room.stateEvent(type, stateKey)
+	}
+
 	public func setPinned(_ eventID: String, _ pinned: Bool, in room: RoomStore) async throws {
 		var events = room.pinnedEvents
 		guard events.contains(eventID) != pinned else {

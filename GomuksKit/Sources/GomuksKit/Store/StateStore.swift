@@ -45,6 +45,15 @@ public final class StateStore {
 		return rooms[roomID]
 	}
 
+	/// The loaded content of the event that the draft would replace.
+	public func content(of draft: EventDraft, in destination: EventDraft.Destination) -> JSONValue? {
+		switch destination {
+		case .state(let room): room.stateEvent(draft.type, draft.stateKey)?.content
+		case .accountData(let room?): (self.room(room.roomID) ?? room).accountData[draft.type]
+		case .accountData(nil): accountData[draft.type]
+		}
+	}
+
 	// MARK: Room list
 
 	public func rooms(filter: RoomFilter, query: String = "") -> [RoomListEntry] {

@@ -7,6 +7,18 @@ public struct EventDraft: Sendable, Equatable, Identifiable {
 		public var errorDescription: String? { "\(field) isn't a valid JSON object." }
 	}
 
+	public enum Destination {
+		case state(RoomStore)
+		/// Global account data if the room is nil.
+		case accountData(RoomStore?)
+	}
+
+	/// The content isn't what the draft was supposed to replace.
+	public struct ConflictError: Error, Equatable {
+		/// Nil if the event doesn't exist.
+		public let current: JSONValue?
+	}
+
 	public static let emptyJSON = "{\n\n}"
 
 	public let id = UUID()

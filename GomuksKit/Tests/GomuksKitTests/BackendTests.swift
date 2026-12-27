@@ -148,19 +148,28 @@ final class ClientTests {
 }
 
 /// Sends the same events to every new stream.
-private actor FakeConnection: BackendConnection {
+actor FakeConnection: BackendConnection {
 	private let events: [StreamMessage]
+	private let respond: @Sendable (String, JSONValue) throws -> JSONValue
 	private(set) var positions: [StreamPosition] = []
+	private(set) var commands: [String] = []
 
 	nonisolated var webAddress: URL? { nil }
 
-	init(_ events: [StreamMessage]) {
+	init(
+		_ events: [StreamMessage],
+		respond: @escaping @Sendable (String, JSONValue) throws -> JSONValue = { _, _ in [] }
+	) {
 		self.events = events
+		self.respond = respond
 	}
 
 	func authenticate() async throws {}
 
-	func execute(_ command: String, _ data: JSONValue) async throws -> JSONValue { .array([]) }
+	func execute(_ command: String, _ data: JSONValue) async throws -> JSONValue {
+		commands.append(command)
+		return try respond(command, data)
+	}
 
 	func openEventStream(
 		position: StreamPosition, serverTimestamp: Int?
