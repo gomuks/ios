@@ -120,6 +120,24 @@ final class SessionManagerTests: XCTestCase {
 		XCTAssertEqual(reloaded.backends.map { $0.user?.id }, ["@a:example.com", "@b:example.com"])
 	}
 
+	func testCachesAvatarForShowingWithoutConnection() async throws {
+		let backend = profile("a", .lazy)
+		let storage = BackendStorage(backend.id)
+		addTeardownBlock { try? FileManager.default.removeItem(at: storage.cachesDirectory("media")) }
+		let manager = manager([backend])
+		let request = try XCTUnwrap(AvatarView(id: "", name: nil, url: FakeConnection.avatarURL).request)
+		var image = await MediaLoader.diskCachedImage(request, in: storage)
+		XCTAssertNil(image)
+
+		manager.scenePhaseChanged(to: .active)
+		for _ in 0..<500 where image == nil {
+			try await Task.sleep(for: .milliseconds(10))
+			image = await MediaLoader.diskCachedImage(request, in: storage)
+		}
+		XCTAssertNotNil(image)
+		XCTAssertEqual(reload().backends.first?.user?.avatarURL, FakeConnection.avatarURL)
+	}
+
 	func testSeparatesRoomsAndDrafts() async throws {
 		let backends = [profile("a", .eager), profile("b", .eager)]
 		let manager = manager(backends)
@@ -219,6 +237,7 @@ final class SessionManagerTests: XCTestCase {
 /// A backend with a single room.
 private actor FakeConnection: BackendConnection {
 	static let roomID = "!shared"
+	static let avatarURL = "mxc://example.com/avatar"
 
 	private let userID: String
 	private(set) var streamCount = 0
@@ -240,6 +259,7 @@ private actor FakeConnection: BackendConnection {
 		let (stream, continuation) = AsyncThrowingStream.makeStream(of: StreamMessage.self)
 		continuation.yield(StreamMessage(requestID: 0, command: "client_state", data: [
 			"is_initialized": true, "is_logged_in": true, "is_verified": true, "user_id": .string(userID),
+			"avatar_url": .string(Self.avatarURL),
 		]))
 		continuation.yield(StreamMessage(requestID: 0, command: "sync_complete", data: ["rooms": .object([
 			Self.roomID: ["meta": [
@@ -253,7 +273,10 @@ private actor FakeConnection: BackendConnection {
 	func ping(_ position: StreamPosition) async throws -> PingResult { .ok }
 
 	func download(_ uri: ContentURI, isEncrypted: Bool, isAvatar: Bool) async throws -> URL {
-		throw BackendError.invalidResponse
+		let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+		let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { $0.fill($0.format.bounds) }
+		try image.write(to: file)
+		return file
 	}
 
 	func upload(

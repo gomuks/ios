@@ -159,6 +159,7 @@ final class SessionManager {
 			}
 			if let user = snapshot.user, user != previous?.user {
 				update(session.id) { $0.user = user }
+				cacheAvatar(of: user, in: session)
 			}
 			if snapshot.isInitialized, previous?.isInitialized != true {
 				ShareSuggestions.save(session)
@@ -170,6 +171,14 @@ final class SessionManager {
 			}
 			previous = snapshot
 		}
+	}
+
+	/// The list of backends also shows the avatars of the ones that aren't connected, but only from the disk cache.
+	private func cacheAvatar(of user: BackendProfile.User, in session: Session) {
+		guard let request = AvatarView(id: user.id, name: nil, url: user.avatarURL).request else {
+			return
+		}
+		Task { try? await session.media.file(request.uri, isEncrypted: request.isEncrypted, isAvatar: request.isAvatar) }
 	}
 
 	private func activatePush(_ session: Session) async {

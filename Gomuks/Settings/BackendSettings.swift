@@ -57,10 +57,38 @@ private struct BackendLabel: View {
 	@ViewBuilder
 	private var avatar: some View {
 		let id = backend.user?.id ?? backend.address
+		let avatar = AvatarView(id: id, name: backend.title, url: backend.user?.avatarURL)
 		if let session, session.isConnected {
-			AvatarView(id: id, name: backend.title, url: backend.user?.avatarURL).environment(session)
+			avatar.environment(session)
 		} else {
-			AvatarView(id: id, name: backend.title, url: nil)
+			DiskCachedAvatar(avatar: avatar, storage: BackendStorage(backend.id))
+		}
+	}
+}
+
+/// Shows an avatar without a session, using the fallback if the image hasn't been downloaded before.
+private struct DiskCachedAvatar: View {
+	let avatar: AvatarView
+	let storage: BackendStorage
+	@State private var image: UIImage?
+
+	var body: some View {
+		Group {
+			if let image {
+				Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
+			} else {
+				avatar.fallback
+			}
+		}
+		.frame(width: avatar.size, height: avatar.size)
+		.clipShape(.circle)
+		.accessibilityHidden(true)
+		.task(id: avatar.request) {
+			if let request = avatar.request {
+				image = await MediaLoader.diskCachedImage(request, in: storage)?.image
+			} else {
+				image = nil
+			}
 		}
 	}
 }

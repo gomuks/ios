@@ -40,7 +40,7 @@ actor MediaLoader {
 
 	init(connection: any BackendConnection, storage: BackendStorage) {
 		self.connection = connection
-		directory = storage.cachesDirectory("media")
+		directory = Self.directory(in: storage)
 		exportDirectory = storage.temporaryDirectory("export")
 		memoryCache.totalCostLimit = 128 * 1024 * 1024
 		Task.detached(priority: .background) { [directory, exportDirectory] in
@@ -76,13 +76,36 @@ actor MediaLoader {
 		return image
 	}
 
+	private static func directory(in storage: BackendStorage) -> URL {
+		storage.cachesDirectory("media")
+	}
+
+	private static func fileName(_ uri: ContentURI, isAvatar: Bool) -> String {
+		SHA256.hash(data: Data("\(uri.string) \(isAvatar)".utf8)).map { String(format: "%02x", $0) }.joined()
+	}
+
+	/// Returns whether the file exists, and if it does, protects it from being pruned before less recently used ones.
+	private static func markUsed(_ file: URL) -> Bool {
+		guard FileManager.default.fileExists(atPath: file.path) else {
+			return false
+		}
+		try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: file.path)
+		return true
+	}
+
+	/// Loads an image from the disk cache of a backend that may not have a session. Never downloads anything.
+	@concurrent
+	static func diskCachedImage(_ request: ImageRequest, in storage: BackendStorage) async -> LoadedImage? {
+		let file = directory(in: storage).appending(path: fileName(request.uri, isAvatar: request.isAvatar))
+		return markUsed(file) ? try? await decode(file, maxPixelSize: request.maxPixelSize) : nil
+	}
+
 	/// Returns the location of the file in the disk cache, downloading it first if necessary.
+	@discardableResult
 	func file(_ uri: ContentURI, isEncrypted: Bool, isAvatar: Bool = false) async throws -> URL {
-		let hash = SHA256.hash(data: Data("\(uri.string) \(isAvatar)".utf8))
-		let name = hash.map { String(format: "%02x", $0) }.joined()
+		let name = Self.fileName(uri, isAvatar: isAvatar)
 		let destination = directory.appending(path: name)
-		if FileManager.default.fileExists(atPath: destination.path) {
-			try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: destination.path)
+		if Self.markUsed(destination) {
 			return destination
 		}
 		if let download = downloads[name] {
