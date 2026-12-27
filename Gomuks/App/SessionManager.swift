@@ -221,7 +221,8 @@ final class SessionManager {
 	// MARK: Changing backends
 
 	func add(
-		server: URL, username: String, password: String, connectionMode: BackendProfile.ConnectionMode = .eager
+		server: URL, username: String, password: String, connectionMode: BackendProfile.ConnectionMode = .eager,
+		allowsNotifications: Bool = true
 	) async throws {
 		try checkDuplicates(server: server, username: username)
 		let connection = RemoteConnection(
@@ -235,7 +236,9 @@ final class SessionManager {
 		try checkDuplicates(server: server, username: username)
 		let id = BackendRegistry.newID(existing: backends)
 		BackendStorage(id).saveLogin(credentials)
-		add(BackendProfile(id: id, location: .remote(server: server), connectionMode: connectionMode))
+		var backend = BackendProfile(id: id, location: .remote(server: server), connectionMode: connectionMode)
+		backend.allowsNotifications = allowsNotifications
+		add(backend)
 	}
 
 	private func checkDuplicates(server: URL, username: String) throws {

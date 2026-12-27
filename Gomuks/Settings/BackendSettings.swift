@@ -139,16 +139,13 @@ struct BackendSettingsView: View {
 					StayConnectedToggle.explanation
 				}
 				Section {
-					Toggle("Notifications", isOn: Binding {
+					NotificationsToggle(isOn: Binding {
 						backend.allowsNotifications
 					} set: { isAllowed in
 						Task { await sessions.setAllowsNotifications(isAllowed, for: id) }
 					})
 				} footer: {
-					Text("""
-						Notifications are received even when not connected, but they stop if the app hasn't connected to the \
-						backend for 30 days.
-						""")
+					NotificationsToggle.explanation
 				}
 				RemoveBackendSection(id: id) { dismiss() }
 			}
@@ -171,6 +168,19 @@ struct StayConnectedToggle: View {
 
 	var body: some View {
 		Toggle("Stay connected", isOn: Binding { mode == .eager } set: { mode = $0 ? .eager : .lazy })
+	}
+}
+
+struct NotificationsToggle: View {
+	@Binding var isOn: Bool
+
+	static let explanation = Text("""
+		Notifications are received even when not connected, but they stop if the app hasn't connected to the \
+		backend for 30 days.
+		""")
+
+	var body: some View {
+		Toggle("Notifications", isOn: $isOn)
 	}
 }
 

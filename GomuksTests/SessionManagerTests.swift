@@ -188,9 +188,12 @@ final class SessionManagerTests: XCTestCase {
 	}
 
 	private func add(
-		_ username: String, to manager: SessionManager, _ server: AuthServer
+		_ username: String, to manager: SessionManager, _ server: AuthServer, allowsNotifications: Bool = true
 	) async throws -> BackendProfile {
-		try await manager.add(server: server.url, username: username, password: "password", connectionMode: .lazy)
+		try await manager.add(
+			server: server.url, username: username, password: "password", connectionMode: .lazy,
+			allowsNotifications: allowsNotifications
+		)
 		let backend = try XCTUnwrap(manager.backends.last)
 		profiles.append(backend)
 		return backend
@@ -219,6 +222,16 @@ final class SessionManagerTests: XCTestCase {
 		let manager = manager([profile("a", .lazy)])
 		_ = try await add("second", to: manager, try await AuthServer())
 		XCTAssertEqual(deletedDonations, [])
+	}
+
+	func testAddsBackendWithoutNotifications() async throws {
+		let manager = manager([profile("a", .lazy)])
+		let server = try await AuthServer()
+		let muted = try await add("muted", to: manager, server, allowsNotifications: false)
+		XCTAssertFalse(muted.allowsNotifications)
+		let unmuted = try await add("unmuted", to: manager, server)
+		XCTAssertTrue(unmuted.allowsNotifications)
+		XCTAssertEqual(registry.load().map(\.allowsNotifications), [true, false, true])
 	}
 
 	func testCountsUnreadOfAllBackends() async throws {

@@ -10,6 +10,7 @@ struct LoginView: View {
 	@State private var username = ""
 	@State private var password = ""
 	@State private var connectionMode = BackendProfile.ConnectionMode.eager
+	@State private var allowsNotifications = true
 	@State private var errorMessage: String?
 	@State private var isLoggingIn = false
 	@FocusState private var focus: Field?
@@ -56,16 +57,21 @@ struct LoginView: View {
 				} footer: {
 					Text("Use the address and login details of your gomuks backend, not your Matrix account.")
 				}
+				if let errorMessage {
+					Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+						.foregroundStyle(.red)
+				}
 				if isAdding {
 					Section {
 						StayConnectedToggle(mode: $connectionMode)
 					} footer: {
 						StayConnectedToggle.explanation
 					}
-				}
-				if let errorMessage {
-					Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-						.foregroundStyle(.red)
+					Section {
+						NotificationsToggle(isOn: $allowsNotifications)
+					} footer: {
+						NotificationsToggle.explanation
+					}
 				}
 			}
 			.textInputAutocapitalization(.never)
@@ -112,7 +118,8 @@ struct LoginView: View {
 			defer { isLoggingIn = false }
 			do {
 				try await sessions.add(
-					server: url, username: username, password: password, connectionMode: connectionMode
+					server: url, username: username, password: password, connectionMode: connectionMode,
+					allowsNotifications: allowsNotifications
 				)
 			} catch {
 				errorMessage = error.localizedDescription
