@@ -149,6 +149,20 @@ final class MessageBubbleTests: XCTestCase {
 		try await screenshots("text", height: 2100)
 	}
 
+	func testTables() async throws {
+		for sender in [Self.otherUserID, Self.ownUserID] {
+			addHTML("""
+				<blockquote><table><thead><tr><th></th><th>1 Message</th></tr></thead><tbody>\
+				<tr><td>:book:</td><td>This PR is still a Draft: Some checks will be skipped.</td></tr>\
+				<tr><td>Short</td><td>One line</td></tr>\
+				<tr><td>A long cell in the first column that also has to be wrapped</td>\
+				<td>Even longer text that needs at least three lines when it\u{2019}s wrapped to the maximum width of a cell</td></tr>\
+				</tbody></table>Text after the table</blockquote>
+				""", from: sender)
+		}
+		try await screenshots("tables", height: 700)
+	}
+
 	func testOtherReceivedTypes() async throws {
 		try await showOtherTypes("received", from: Self.otherUserID)
 	}

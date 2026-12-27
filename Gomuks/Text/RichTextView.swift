@@ -250,9 +250,7 @@ private struct TableView: View {
 					}
 					GridRow {
 						ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-							InlineText(content: cell.content)
-								.frame(maxWidth: 240, alignment: .leading)
-								.fixedSize(horizontal: true, vertical: false)
+							TableCellLayout(maxWidth: 240) { InlineText(content: cell.content) }
 								.padding(.horizontal, 10)
 								.padding(.vertical, 6)
 						}
@@ -263,6 +261,23 @@ private struct TableView: View {
 			.overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
 		}
 		.scrollIndicators(.hidden)
+	}
+}
+
+/// Wraps text at the maximum width regardless of the available space.
+///
+/// A flexible frame with a fixed size would use the height that the text has without wrapping.
+private struct TableCellLayout: Layout {
+	let maxWidth: Double
+
+	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+		guard let content = subviews.first else { return .zero }
+		let size = content.sizeThatFits(.unspecified)
+		return size.width <= maxWidth ? size : content.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+	}
+
+	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+		subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
 	}
 }
 
