@@ -63,6 +63,8 @@ final class RoomContext {
 	/// The thread event that new messages should have as their fallback reply target.
 	@ObservationIgnored var lastThreadEvent: String?
 	@ObservationIgnored var threadEvents: Set<String> = []
+	/// The messages that are currently in the timeline of the room or thread, starting from the oldest.
+	@ObservationIgnored var displayedItems: () -> [TimelineItem] = { [] }
 	@ObservationIgnored let composerAnchors = ComposerAnchors()
 	/// The message that's about to move from the composer to the timeline.
 	@ObservationIgnored var flight: MessageFlight?
@@ -152,9 +154,8 @@ final class RoomContext {
 	}
 
 	func editLastMessage() {
-		let event = room.visibleTimeline.last { (threadRoot == nil || $0.threadRoot == threadRoot) && canEdit($0) }
-		if let event {
-			startEditing(event)
+		if let item = displayedItems().last(where: { canEdit($0.event) }) {
+			startEditing(item.event)
 		}
 	}
 

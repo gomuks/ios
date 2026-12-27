@@ -158,6 +158,7 @@ struct TimelineView: UIViewRepresentable {
 			collectionView.frame = container.bounds
 			collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 			container.addSubview(collectionView)
+			context.displayedItems = { [weak self] in self?.displayedItems ?? [] }
 			if Platform.isMac {
 				hover = TimelineHover(in: container) { [weak self] location in
 					guard let self else {
@@ -444,6 +445,15 @@ struct TimelineView: UIViewRepresentable {
 			_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath
 		) {
 			Task { loadMore(near: indexPath) }
+		}
+
+		private var displayedItems: [TimelineItem] {
+			dataSource.snapshot().itemIdentifiers.reversed().compactMap { id in
+				guard case .event(let rowID) = id else {
+					return nil
+				}
+				return items[rowID]
+			}
 		}
 
 		private func item(at indexPath: IndexPath) -> TimelineItem? {
