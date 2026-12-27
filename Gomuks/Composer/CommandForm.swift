@@ -88,6 +88,7 @@ struct CommandForm: View {
 			}
 			.navigationTitle(title)
 			.navigationBarTitleDisplayMode(.inline)
+			.dialogKeys(cancel: { dismiss() })
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button(role: .close) { dismiss() }

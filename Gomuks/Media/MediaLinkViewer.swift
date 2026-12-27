@@ -64,6 +64,7 @@ struct MediaLinkViewer: View {
 		}
 		.environment(\.colorScheme, .dark)
 		.accessibilityAction(.escape, dismiss)
+		.dialogKeys(cancel: dismiss)
 		.task {
 			do {
 				media = try await session.client.connection.mediaDetails(uri)

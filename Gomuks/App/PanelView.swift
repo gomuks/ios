@@ -33,6 +33,7 @@ struct PanelView: View {
 	private func destination(_ panel: Panel) -> some View {
 		content(panel)
 			.navigationBarTitleDisplayMode(.inline)
+			.dialogKeys(cancel: { dismiss() })
 			.toolbar {
 				ToolbarItem(placement: .topBarTrailing) {
 					Button(role: .close) { dismiss() }

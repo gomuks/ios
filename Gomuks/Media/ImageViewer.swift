@@ -37,6 +37,7 @@ struct ImageViewer: View {
 		.statusBarHidden(!showsControls)
 		.environment(\.colorScheme, .dark)
 		.accessibilityAction(.escape, dismiss)
+		.dialogKeys(cancel: dismiss)
 		.task { await load() }
 	}
 

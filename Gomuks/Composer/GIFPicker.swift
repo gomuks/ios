@@ -58,8 +58,10 @@ struct GIFPicker: View {
 			.searchable(
 				text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(provider.name)"
 			)
+			.modifier(SearchAutofocus())
 			.navigationTitle("GIFs")
 			.navigationBarTitleDisplayMode(.inline)
+			.dialogKeys(cancel: { dismiss() })
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button(role: .close) { dismiss() }

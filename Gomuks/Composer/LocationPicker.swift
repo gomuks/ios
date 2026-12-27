@@ -46,6 +46,7 @@ struct LocationPicker: View {
 				}
 				.navigationTitle(isEditing ? "Change to location" : "Send location")
 				.navigationBarTitleDisplayMode(.inline)
+				.dialogKeys(cancel: { dismiss() })
 				.toolbar {
 					ToolbarItem(placement: .cancellationAction) {
 						Button(role: .close) { dismiss() }

@@ -20,6 +20,7 @@ struct TextSelectionView: View {
 				.ignoresSafeArea(edges: .bottom)
 				.navigationTitle("Select text")
 				.navigationBarTitleDisplayMode(.inline)
+				.dialogKeys(cancel: { dismiss() })
 				.toolbar {
 					ToolbarItem(placement: .topBarTrailing) {
 						Button(role: .close) { dismiss() }

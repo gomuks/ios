@@ -63,9 +63,11 @@ struct StickerPicker: View {
 				}
 			}
 			.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search stickers")
+			.modifier(SearchAutofocus())
 			.autocorrectionDisabled()
 			.navigationTitle("Stickers")
 			.navigationBarTitleDisplayMode(.inline)
+			.dialogKeys(cancel: { dismiss() })
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button(role: .close) { dismiss() }

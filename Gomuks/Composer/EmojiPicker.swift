@@ -86,9 +86,11 @@ struct EmojiPicker: View {
 				}
 			}
 			.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search emoji")
+			.modifier(SearchAutofocus())
 			.autocorrectionDisabled()
 			.navigationTitle("Emoji")
 			.navigationBarTitleDisplayMode(.inline)
+			.dialogKeys(cancel: { dismiss() })
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button(role: .close) { dismiss() }

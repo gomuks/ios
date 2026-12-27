@@ -65,28 +65,33 @@ struct UploadOptionsView: View {
 					conversionSection
 				}
 			}
+			.dialogKeys(cancel: cancel, confirm: upload)
 			.navigationTitle("Upload attachment")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button(role: .close) {
-						attachment.discard()
-						dismiss()
-					}
+					Button(role: .close, action: cancel)
 				}
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Upload", systemImage: "arrow.up") {
-						attachment.options = options
-						attachment.isSpoiler = isSpoiler
-						dismiss()
-						onUpload()
-					}
+					Button("Upload", systemImage: "arrow.up", action: upload)
 				}
 			}
 		}
 		.interactiveDismissDisabled()
 		.quickLookPreview($preview)
 		.task { await loadFile() }
+	}
+
+	private func cancel() {
+		attachment.discard()
+		dismiss()
+	}
+
+	private func upload() {
+		attachment.options = options
+		attachment.isSpoiler = isSpoiler
+		dismiss()
+		onUpload()
 	}
 
 	private var previewButton: some View {

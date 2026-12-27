@@ -94,6 +94,7 @@ struct FullScreenVideo: View {
 				}
 			}
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
+			.dialogKeys(cancel: { dismiss() })
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button(role: .close) { dismiss() }
