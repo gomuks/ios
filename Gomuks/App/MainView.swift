@@ -6,6 +6,8 @@ struct MainView: View {
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	@State private var compactColumn: NavigationSplitViewColumn
 	@State private var columnVisibility = NavigationSplitViewVisibility.automatic
+	/// Whether the room list is only visible because the room that was covering it was closed.
+	@State private var hidesRoomListOnOpen = false
 	@State private var width = 0.0
 	/// Changes to `AppStorage` can't be animated, so it's only used for remembering the state.
 	@State private var isSpaceListCollapsed: Bool
@@ -15,6 +17,9 @@ struct MainView: View {
 	private var client: Client { session.client }
 	/// On smaller screens, the system hides the space list or displays it on top of the room.
 	private var fitsAllColumns: Bool { horizontalSizeClass == .regular && width >= 1000 }
+	private var canHideRoomList: Bool {
+		!fitsAllColumns && (columnVisibility == .doubleColumn || columnVisibility == .all)
+	}
 
 	init(session: Session) {
 		self.session = session
@@ -44,7 +49,7 @@ struct MainView: View {
 			// A stack is needed for the toolbar to be updated correctly when switching rooms.
 			NavigationStack {
 				detail
-					.toolbar { closeButton }
+					.toolbar { roomButtons }
 			}
 		}
 		.navigationSplitViewStyle(.balanced)
@@ -62,6 +67,10 @@ struct MainView: View {
 		.onChange(of: session.selectedRoomID) { _, roomID in
 			if roomID != nil {
 				compactColumn = .detail
+				if hidesRoomListOnOpen, canHideRoomList {
+					hideRoomList()
+				}
+				hidesRoomListOnOpen = false
 			} else if compactColumn == .detail {
 				compactColumn = .content
 			}
@@ -84,11 +93,17 @@ struct MainView: View {
 
 	/// The system only adds a back button when the columns are collapsed.
 	@ToolbarContentBuilder
-	private var closeButton: some ToolbarContent {
+	private var roomButtons: some ToolbarContent {
 		if horizontalSizeClass == .regular, session.selectedRoomID != nil {
 			ToolbarItem(placement: .topBarLeading) {
 				Button("Close room", systemImage: "chevron.backward", action: closeRoom)
 					.keyboardShortcut(.cancelAction)
+			}
+			// The button of the system only switches between the room list and the space list.
+			if canHideRoomList {
+				ToolbarItem(placement: .topBarLeading) {
+					Button("Hide room list", systemImage: "arrow.up.left.and.arrow.down.right", action: hideRoomList)
+				}
 			}
 		}
 	}
@@ -96,9 +111,14 @@ struct MainView: View {
 	private func closeRoom() {
 		session.selectedRoomID = nil
 		// The room list may be hidden on smaller screens, which would leave the screen empty.
-		if !fitsAllColumns {
+		if !fitsAllColumns, !canHideRoomList {
+			hidesRoomListOnOpen = true
 			withAnimation { columnVisibility = .doubleColumn }
 		}
+	}
+
+	private func hideRoomList() {
+		withAnimation { columnVisibility = .detailOnly }
 	}
 
 	@ViewBuilder

@@ -360,9 +360,24 @@ final class ScreenshotTests: XCTestCase {
 		closeButton.tap()
 		sleep(1)
 		screenshot("closed-room-portrait")
+		let roomList = app.navigationBars["All Rooms"]
+		XCTAssertTrue(roomList.isHittable)
 		try openRoom()
+		XCTAssertTrue(roomList.waitForNonExistence(timeout: 5), "The room list should be hidden again")
 		sleep(1)
 		screenshot("reopened-room-portrait")
+
+		app.buttons["Show Sidebar"].firstMatch.tap()
+		let hideButton = app.buttons["Hide room list"].firstMatch
+		XCTAssertTrue(hideButton.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("room-list-portrait")
+		hideButton.tap()
+		XCTAssertTrue(roomList.waitForNonExistence(timeout: 5))
+		XCTAssertFalse(hideButton.exists)
+		XCTAssertTrue(closeButton.exists)
+		sleep(1)
+		screenshot("hidden-room-list-portrait")
 	}
 
 	/// Has to be run on an iPad.
