@@ -127,6 +127,10 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   empty. Neither logs an error.
 * Donated interactions can't be listed, and the ones from old versions don't have a group. `SessionManager` deletes all of
   them before adding a second backend, so that removing a backend doesn't have to affect the others.
+* The simulator doesn't have the bugs of UIKit on Macs, even with `GOMUKS_SIMULATE_MAC`: sheets of the split view don't
+  inherit observable objects, toolbar buttons only display images, and the drop interaction that collection views have by
+  default blocks the ones behind it. A temporary Mac Catalyst build of a copy of the project has the same bugs and doesn't
+  need a signing identity.
 * Media players can't use the auth cookie, so they need the URL from `playableMediaURL`.
 * `xcrun simctl push` displays notifications without running the service extension, so changes to it have to be tested
   with real pushes. Notification permission isn't requested when logging in with the UI test environment variables.

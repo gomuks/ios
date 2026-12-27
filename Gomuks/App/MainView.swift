@@ -5,6 +5,7 @@ struct MainView: View {
 	@Bindable var session: Session
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	@State private var compactColumn: NavigationSplitViewColumn
+	@Environment(SessionManager.self) private var sessions
 
 	private var client: Client { session.client }
 
@@ -47,6 +48,10 @@ struct MainView: View {
 		.sheet(item: $session.panel) { panel in
 			PanelView(root: panel)
 				.modifier(SessionAlert())
+				// Sheets presented from the split view don't inherit these on Macs.
+				.environment(session)
+				.environment(client)
+				.environment(sessions)
 		}
 		.modifier(SessionAlert(isActive: session.panel == nil))
 	}
