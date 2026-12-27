@@ -61,6 +61,8 @@ public enum BodyKind: Sendable, Hashable {
 }
 
 public struct PerMessageProfile: Sendable, Hashable {
+	static let key = "com.beeper.per_message_profile"
+
 	public let id: String
 	public let displayName: String?
 	public let avatarURL: String?
@@ -68,7 +70,7 @@ public struct PerMessageProfile: Sendable, Hashable {
 
 	public init?(_ event: Event) {
 		guard event.type == EventType.message || event.type == EventType.sticker,
-			let profile = event.content["com.beeper.per_message_profile"], let id = profile["id"]?.nonEmptyString
+			let profile = event.content[Self.key], let id = profile["id"]?.nonEmptyString
 		else {
 			return nil
 		}

@@ -3,6 +3,8 @@ import Foundation
 public struct CommandInvocation: Sendable {
 	public let command: BotCommand
 	public var arguments: [String: JSONValue]
+	/// Parameters that were explicitly specified as `""`, like the state key of most state events.
+	private var emptyParameters: Set<String> = []
 
 	public init(_ command: BotCommand, arguments: [String: JSONValue]? = nil) {
 		self.command = command
@@ -18,7 +20,7 @@ public struct CommandInvocation: Sendable {
 			return nil
 		}
 		command = best.command
-		arguments = best.command.parseArguments(best.input)
+		(arguments, emptyParameters) = best.command.parseArguments(best.input)
 	}
 
 	/// Whether a parameter that must be specified is missing or was invalid.
@@ -28,7 +30,8 @@ public struct CommandInvocation: Sendable {
 				return false
 			}
 			return switch arguments[parameter.key] {
-			case nil, .null?, .string("")?: true
+			case .string("")?: !emptyParameters.contains(parameter.key)
+			case nil, .null?: true
 			default: false
 			}
 		}
@@ -75,7 +78,7 @@ extension BotCommand {
 		return nil
 	}
 
-	func parseArguments(_ text: String) -> [String: JSONValue] {
+	fileprivate func parseArguments(_ text: String) -> (arguments: [String: JSONValue], empty: Set<String>) {
 		var parser = ArgumentParser(input: text[...])
 		var named: Set<String> = []
 		for (index, parameter) in parameters.enumerated() {
@@ -90,13 +93,14 @@ extension BotCommand {
 			}
 			parser.parse(parameter, isLast: index == parameters.count - 1, isTail: isTail)
 		}
-		return parser.arguments
+		return (parser.arguments, parser.emptyParameters)
 	}
 }
 
 private struct ArgumentParser {
 	var input: Substring
 	var arguments: [String: JSONValue] = [:]
+	var emptyParameters: Set<String> = []
 
 	func nextName() -> String? {
 		input.hasPrefix("--") ? String(input.dropFirst(2).prefix { $0 != "=" && $0 != " " }) : nil
@@ -128,6 +132,9 @@ private struct ArgumentParser {
 		if text.isEmpty, !wasQuoted, isNamed, parameter.schema.allows(.boolean) {
 			arguments[parameter.key] = true
 			return
+		}
+		if text.isEmpty, wasQuoted {
+			emptyParameters.insert(parameter.key)
 		}
 		let value = parameter.schema.parse(text)
 		arguments[parameter.key] = value ?? parameter.defaultValue

@@ -557,6 +557,50 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("text-selection-word")
 	}
 
+	func testRawCommands() throws {
+		try openRoom()
+		let timeline = app.collectionViews["timeline"]
+		let composer = app.descendants(matching: .any)["composer"].firstMatch
+		let text = "Raw test \(Int(Date.now.timeIntervalSince1970))"
+		let messages = timeline.staticTexts.matching(identifier: text)
+		composer.tap()
+		composer.typeText(text)
+		app.buttons["send"].tap()
+		XCTAssertTrue(messages.firstMatch.waitForExistence(timeout: 10))
+		sleep(3)
+
+		for (index, title) in ["/raw Command", "/raw Command with Profile"].enumerated() {
+			messages.firstMatch.press(forDuration: 1)
+			XCTAssertTrue(app.buttons["View Source"].waitForExistence(timeout: 5))
+			app.buttons["View Source"].tap()
+			XCTAssertTrue(app.textViews["source-text"].waitForExistence(timeout: 5))
+			app.navigationBars["Event source"].buttons["Copy"].tap()
+			XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5))
+			sleep(1)
+			screenshot("raw-menu-\(index)")
+			app.buttons[title].tap()
+			XCTAssertTrue(app.textViews["source-text"].waitForNonExistence(timeout: 5))
+
+			composer.tap()
+			let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Paste'")).firstMatch
+			if !paste.waitForExistence(timeout: 2) {
+				composer.press(forDuration: 1)
+			}
+			XCTAssertTrue(paste.waitForExistence(timeout: 5))
+			paste.tap()
+			sleep(1)
+			let draft = try XCTUnwrap(composer.value as? String)
+			XCTAssertTrue(draft.hasPrefix("/raw m.room.message {\n"), draft)
+			XCTAssertEqual(draft.contains("com.beeper.per_message_profile"), index == 1)
+			screenshot("raw-pasted-\(index)")
+			app.buttons["send"].tap()
+			let isSent = expectation(for: NSPredicate(format: "count == \(index + 2)"), evaluatedWith: messages)
+			wait(for: [isSent], timeout: 15)
+			sleep(3)
+			screenshot("raw-sent-\(index)")
+		}
+	}
+
 	func testEditHistory() throws {
 		try openRoom()
 		let timeline = app.collectionViews["timeline"]

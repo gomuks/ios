@@ -71,7 +71,7 @@ struct PanelView: View {
 		case .source(let roomID, let rowID):
 			withRoom(roomID) { room in
 				if let event = room.event(rowID: rowID) {
-					EventSourceView(event: event)
+					EventSourceView(event: event, room: room)
 				}
 			}
 		case .editHistory(let roomID, let rowID):

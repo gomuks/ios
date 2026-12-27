@@ -4,9 +4,8 @@ import SwiftUI
 struct JSONText: View {
 	let value: JSONValue
 
-	private var source: String { String(decoding: value.serialized(pretty: true), as: UTF8.self) }
-
 	var body: some View {
+		let source = value.source
 		SourceText(source: source)
 			.ignoresSafeArea(edges: .bottom)
 			.toolbar {
@@ -15,6 +14,10 @@ struct JSONText: View {
 				}
 			}
 	}
+}
+
+extension JSONValue {
+	fileprivate var source: String { String(decoding: serialized(pretty: true), as: UTF8.self) }
 }
 
 /// SwiftUI doesn't draw text at all if it's too large, for example when an event has a long line.
@@ -46,9 +49,29 @@ private struct SourceText: UIViewRepresentable {
 
 struct EventSourceView: View {
 	let event: Event
+	let room: RoomStore
+	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
-		JSONText(value: event.raw).navigationTitle("Event source")
+		SourceText(source: event.raw.source)
+			.ignoresSafeArea(edges: .bottom)
+			.navigationTitle("Event source")
+			.toolbar {
+				ToolbarItem(placement: .topBarLeading) {
+					Menu("Copy", systemImage: "doc.on.doc") {
+						Button("/raw Command", systemImage: "terminal") { copy(room.rawCommand(for: event)) }
+						Button("/raw Command with Profile", systemImage: "person.crop.circle") {
+							copy(room.rawCommand(for: event, includingProfile: true))
+						}
+						Button("Entire Event", systemImage: "curlybraces") { copy(event.raw.source) }
+					}
+				}
+			}
+	}
+
+	private func copy(_ text: String) {
+		UIPasteboard.general.string = text
+		dismiss()
 	}
 }
 
