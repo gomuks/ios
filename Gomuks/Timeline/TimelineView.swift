@@ -81,6 +81,7 @@ struct TimelineView: UIViewRepresentable {
 		private var reactionBar: ReactionBarOverlay?
 		/// Whether the keyboard was closed by the context menu, or something was added to the composer from it.
 		private var hasMovedDuringMenu = false
+		private var hover: TimelineHover?
 		private var resize: TimelineResize?
 		private var activeSwipe: (item: TimelineItem, state: ReplySwipe)?
 		var onReachStart: () -> Void = {}
@@ -113,14 +114,16 @@ struct TimelineView: UIViewRepresentable {
 			] {
 				effect.isHidden = true
 			}
-			collectionView.keyboardDismissMode = .interactive
+			collectionView.keyboardDismissMode = Platform.isMac ? .none : .interactive
 			collectionView.alwaysBounceVertical = true
 			collectionView.allowsSelection = false
 			collectionView.delegate = self
 			collectionView.accessibilityIdentifier = "timeline"
-			let swipeRecognizer = UIPanGestureRecognizer(target: self, action: #selector(handleSwipe))
-			swipeRecognizer.delegate = self
-			collectionView.addGestureRecognizer(swipeRecognizer)
+			if !Platform.isMac {
+				let swipeRecognizer = UIPanGestureRecognizer(target: self, action: #selector(handleSwipe))
+				swipeRecognizer.delegate = self
+				collectionView.addGestureRecognizer(swipeRecognizer)
+			}
 
 			// Cells can't be shared between the different types of content, as replacing the content view is very slow.
 			let eventCell = UICollectionView.CellRegistration<StableCell, EventRowID> { [weak self] cell, _, id in
@@ -155,6 +158,17 @@ struct TimelineView: UIViewRepresentable {
 			collectionView.frame = container.bounds
 			collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 			container.addSubview(collectionView)
+			if Platform.isMac {
+				hover = TimelineHover(in: container) { [weak self] location in
+					guard let self else {
+						return nil
+					}
+					let indexPath = collectionView.indexPathForItem(at: container.convert(location, to: collectionView))
+					return indexPath.flatMap(hoverTarget)
+				} targetForID: { [weak self] id in
+					self?.dataSource.indexPath(for: .event(id)).flatMap { self?.hoverTarget($0) }
+				}
+			}
 			return container
 		}
 
@@ -187,6 +201,20 @@ struct TimelineView: UIViewRepresentable {
 			.margins(.horizontal, 12)
 			.minSize(width: 0, height: 0)
 			cell.backgroundConfiguration = .clear()
+		}
+
+		private func hoverTarget(_ indexPath: IndexPath) -> TimelineHover.Target? {
+			guard let item = item(at: indexPath), let cell = collectionView.cellForItem(at: indexPath) else {
+				return nil
+			}
+			let visible = container.bounds.inset(
+				by: UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
+			)
+			return TimelineHover.Target(
+				id: item.id, row: container.convert(cell.bounds, from: cell), visibleArea: visible,
+				isMirrored: usesBubbles && item.event.sender == session.client.userID,
+				menu: EventMenu(item, context, session)
+			)
 		}
 
 		private func handleResize(_ id: EventRowID, by change: Double) {
@@ -260,6 +288,9 @@ struct TimelineView: UIViewRepresentable {
 			snapshot.appendItems(newItems.reversed().map { .event($0.id) })
 			if isLoading {
 				snapshot.appendItems([isPaused ? .loadOlderButton : .loadingOlder])
+			}
+			if let hover {
+				Task { hover.refresh(reload: true) }
 			}
 			let changed = newItems.filter { item in
 				previous[item.id].map { hasNewLayout || !item.isDisplayedLike($0) } ?? false
@@ -402,6 +433,7 @@ struct TimelineView: UIViewRepresentable {
 		}
 
 		func scrollViewDidScroll(_ scrollView: UIScrollView) {
+			hover?.refresh()
 			if context.isAtBottom != isAtBottom {
 				let isAtBottom = isAtBottom
 				Task { context.isAtBottom = isAtBottom }
@@ -510,6 +542,10 @@ struct TimelineView: UIViewRepresentable {
 			guard let indexPath = configuration.identifier as? IndexPath, let item = item(at: indexPath) else {
 				return
 			}
+			// Menus don't have a preview on Mac.
+			guard !Platform.isMac else {
+				return
+			}
 			setLifted(item.id)
 			let menu = EventMenu(item, context, session)
 			guard menu.canReact, let window = collectionView.window, let snapshot = menuSnapshots[item.id] else {
@@ -610,7 +646,7 @@ struct TimelineView: UIViewRepresentable {
 			let image = UIGraphicsImageRenderer(bounds: rect).image { _ in
 				container.drawHierarchy(in: container.bounds, afterScreenUpdates: false)
 			}
-			let canReact = EventMenu(item, context, session).canReact
+			let canReact = !Platform.isMac && EventMenu(item, context, session).canReact
 			return MenuSnapshot(
 				image: image, rect: cell.convert(rect, from: container),
 				headroom: canReact ? ReactionBar.height + ReactionBar.spacing : 0

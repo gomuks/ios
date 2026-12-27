@@ -32,11 +32,6 @@ struct EventMenu {
 	var canReply: Bool { canSend && !isPending && context.editing == nil }
 	var canReact: Bool { !didFail && !isPending && ownLevel >= powerLevels.level(forEvent: EventType.reaction) }
 
-	private var canEdit: Bool {
-		canSend && !isPending && event.sender == client.userID && event.redactedBy == nil
-			&& (event.type == EventType.message || event.type == EventType.sticker) && event.relationType != "m.replace"
-	}
-
 	private var canRedact: Bool {
 		event.redactedBy == nil && !isPending && ownLevel >= powerLevels.level(forEvent: EventType.redaction)
 			&& (event.sender == client.userID || ownLevel >= powerLevels.level(for: .redact))
@@ -72,11 +67,48 @@ struct EventMenu {
 			dismiss()
 			switch choice {
 			case .emoji(let emoji):
-				session.perform { try await client.toggleReaction(emoji.key, shortcode: emoji.name, to: event, in: room) }
+				toggleReaction(emoji)
 			case .more:
 				context.reactionTarget = event
 			}
 		}
+	}
+
+	/// The actions that are shown next to a message when the pointer is over it.
+	func hoverActions() -> [UIAction] {
+		[reactAction, replyAction, threadAction, editAction].compactMap(\.self)
+	}
+
+	/// Reactions with custom images are only available in the picker.
+	func quickReactions(count: Int) -> [(emoji: Emoji, isSelected: Bool)] {
+		guard canReact else {
+			return []
+		}
+		return session.store.quickReactions(in: room, count: 12).lazy.filter { $0.customURI == nil }.prefix(count).map {
+			($0, event.ownReactions[$0.key]?.isEmpty == false)
+		}
+	}
+
+	func toggleReaction(_ emoji: Emoji) {
+		session.perform { try await client.toggleReaction(emoji.key, shortcode: emoji.name, to: event, in: room) }
+	}
+
+	private var reactAction: UIAction? {
+		action("React", "face.smiling", if: canReact) { context.reactionTarget = event }
+	}
+
+	private var replyAction: UIAction? {
+		action("Reply", "arrowshape.turn.up.left", if: canReply) { context.reply(to: event) }
+	}
+
+	private var threadAction: UIAction? {
+		action("Open Thread", "bubble.left.and.text.bubble.right", if: canReply && context.threadRoot == nil) {
+			session.panel = .thread(roomID: room.roomID, rootID: event.threadRoot ?? event.eventID)
+		}
+	}
+
+	private var editAction: UIAction? {
+		action("Edit", "pencil", if: context.canEdit(event)) { context.startEditing(event) }
 	}
 
 	private func primaryActions() -> [UIAction?] {
@@ -85,11 +117,11 @@ struct EventMenu {
 				session.perform { try await client.resend(event, in: room) }
 			},
 			action("Undo Send", "arrow.uturn.backward", if: didFail) { context.undoSend(event) },
-			action("Reply", "arrowshape.turn.up.left", if: canReply) { context.reply(to: event) },
-			action("Open Thread", "bubble.left.and.text.bubble.right", if: canReply && context.threadRoot == nil) {
-				session.panel = .thread(roomID: room.roomID, rootID: event.threadRoot ?? event.eventID)
-			},
-			action("Edit", "pencil", if: canEdit) { context.startEditing(event) },
+			// Elsewhere the reaction bar is displayed above the menu.
+			Platform.isMac ? reactAction : nil,
+			replyAction,
+			threadAction,
+			editAction,
 			action("Copy Text", "doc.on.doc", if: item.kind == .text || event.content["body"]?.nonEmptyString != nil) {
 				UIPasteboard.general.string = event.content["body"]?.string
 			},
