@@ -37,6 +37,7 @@ public final class Client {
 	@ObservationIgnored private var lastAcknowledged: Int?
 	@ObservationIgnored private var cache: StateCache?
 	@ObservationIgnored private var cacheLoad: Task<Void, Never>?
+	@ObservationIgnored private var arePacksOutdated = false
 	@ObservationIgnored private var pendingStateRequests: [(roomID: String, type: String, stateKey: String)] = []
 
 	public var userID: String { state?.userID ?? store.userID }
@@ -216,6 +217,10 @@ public final class Client {
 			syncStatus = newStatus
 		case .syncComplete(let sync):
 			store.applySync(sync)
+			if sync.isCatchup {
+				// Catchups only contain the preview of each room, not other state that has changed.
+				arePacksOutdated = true
+			}
 			if isInitialized, sync.accountData.keys.contains(where: { $0 == "im.ponies.emote_rooms" || $0 == "m.image_pack.rooms" }) {
 				loadSubscribedPacks()
 			}
@@ -333,6 +338,9 @@ public final class Client {
 				}
 			} catch {
 				log.error("Failed to load state: \(error)")
+				if requests.contains(where: { ImagePack.eventTypes.contains($0.type) }) {
+					arePacksOutdated = true
+				}
 				for request in requests where request.type == EventType.member {
 					store.rooms[request.roomID]?.requestedMembers.remove(request.stateKey)
 				}
@@ -341,10 +349,14 @@ public final class Client {
 	}
 
 	private func loadSubscribedPacks() {
+		let reloadAll = arePacksOutdated
+		arePacksOutdated = false
 		requestState(store.subscribedPackKeys.flatMap { key in
 			ImagePack.eventTypes.compactMap { type in
-				store.rooms[key.roomID]?.stateEvent(type, key.stateKey) == nil && store.rooms[key.roomID] != nil
-					? (key.roomID, type, key.stateKey) : nil
+				guard let room = store.rooms[key.roomID], reloadAll || room.stateEvent(type, key.stateKey) == nil else {
+					return nil
+				}
+				return (key.roomID, type, key.stateKey)
 			}
 		})
 	}

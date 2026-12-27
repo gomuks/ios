@@ -111,6 +111,37 @@ final class ClientTests {
 		await cleanUp(client)
 	}
 
+	@Test func reloadsPacksAfterCatchup() async throws {
+		@Sendable func pack(_ rowID: Int64, _ names: [String]) -> JSONValue {
+			let images = names.map { ($0, ["url": .string("mxc://example.com/\($0)")] as JSONValue) }
+			return [
+				"rowid": .int(rowID), "event_id": .string("$\(rowID)"), "room_id": "!a", "sender": "@a:example.com",
+				"type": "m.room.image_pack", "state_key": "",
+				"content": ["images": .object(Dictionary(uniqueKeysWithValues: images))],
+			]
+		}
+		let connection = FakeConnection([
+			StreamMessage(requestID: -5, command: "sync_complete", data: ["catchup": true, "server_timestamp": 2000]),
+			StreamMessage(requestID: -6, command: "init_complete", data: .object([:])),
+		]) { _, data in
+			let types = data["keys"]?.array?.compactMap { $0["type"]?.string } ?? []
+			return types.contains("m.room.image_pack") ? [pack(2, ["cat", "dog"])] : []
+		}
+		let client = Client(connection: connection, storage: storages[0])
+		client.store.applySync(SyncComplete([
+			"account_data": ["m.image_pack.rooms": ["content": ["rooms": ["!a": ["": [:]]]]]],
+			"rooms": ["!a": [
+				"meta": ["room_id": "!a", "name": "A"],
+				"events": [pack(1, ["cat"])], "state": ["m.room.image_pack": ["": 1]],
+			]],
+		]))
+		let room = try #require(client.store.room("!a"))
+		#expect(client.store.imagePacks(in: room).map(\.emojis.count) == [1])
+		client.start()
+		try await wait { client.store.imagePacks(in: room).map(\.emojis.count) == [2] }
+		await cleanUp(client)
+	}
+
 	@Test func survivesQuickSwitching() async throws {
 		let connection = FakeConnection(events(user: "@a:example.com", room: "!a"))
 		let client = Client(connection: connection, storage: storages[0])
