@@ -36,9 +36,9 @@ struct RoomListView: View {
 				.modifier(RoomActions(entry: room) { leavingRoom = room })
 		}
 		.listStyle(.plain)
-		// Lists next to the sidebar extend below it, which would make the background of the selected room visible through it
-		// and lay out every row again when the width of the sidebar is animated.
-		.padding(.leading, isCompact ? 0 : 1)
+		// The list extends below the sidebar, where the background of the selected room would be visible. Adding padding to
+		// avoid that removes the margins of the rows on iOS 27.3.
+		.mask { Rectangle().ignoresSafeArea(edges: .vertical) }
 		.onAppear { frozen = nil }
 		.onDisappear { frozen = FrozenRooms(filter: filter, query: query, rooms: rooms) }
 		.onScrollPhaseChange { _, phase in
