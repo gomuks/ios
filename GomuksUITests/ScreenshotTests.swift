@@ -91,6 +91,89 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("reply-jump")
 	}
 
+	/// Uses the interactions that are only enabled on Mac in the simulator. Has to be run on an iPad.
+	///
+	/// Keys are only received if the simulator was started with a hardware keyboard, which requires opening Device Hub
+	/// right after booting it. `XCUIKeyboardKey.return`, `delete` and `escape` are ignored, but ⌘. is the same as escape.
+	func testDesktopInteraction() throws {
+		app.launchEnvironment["GOMUKS_SIMULATE_MAC"] = "1"
+		app.launch()
+		try openRoom()
+		let composer = app.textViews["composer"]
+		let timeline = app.collectionViews["timeline"]
+		let prefix = "UI test \(Int(Date.now.timeIntervalSince1970))"
+
+		XCTAssertTrue(composer.waitForExistence(timeout: 10))
+		sleep(1)
+		app.typeKey("a", modifierFlags: .command)
+		app.typeKey("x", modifierFlags: .command)
+		app.typeText("\(prefix) first")
+		XCTAssertEqual(composer.value as? String, "\(prefix) first", "The composer should be focused automatically")
+		app.typeKey("\n", modifierFlags: .shift)
+		app.typeText("second")
+		XCTAssertEqual(composer.value as? String, "\(prefix) first\nsecond")
+		app.typeKey("\n", modifierFlags: [])
+		let sent = timeline.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", prefix)).firstMatch
+		XCTAssertTrue(sent.waitForExistence(timeout: 10))
+		XCTAssertEqual(composer.value as? String, "")
+		sleep(3)
+
+		app.typeText(":cat_fac")
+		sleep(1)
+		screenshot("desktop-suggestions")
+		app.typeKey("\n", modifierFlags: [])
+		let draft = try XCTUnwrap(composer.value as? String)
+		XCTAssertFalse(draft.isEmpty || draft.contains(":cat_fac"))
+		app.typeKey("a", modifierFlags: .command)
+		app.typeKey("x", modifierFlags: .command)
+
+		app.typeKey(.upArrow, modifierFlags: [])
+		XCTAssertTrue(app.buttons["Save edit"].waitForExistence(timeout: 5))
+		XCTAssertEqual(composer.value as? String, "\(prefix) first\nsecond")
+		app.typeKey(".", modifierFlags: .command)
+		XCTAssertTrue(app.buttons["Save edit"].waitForNonExistence(timeout: 5))
+
+		sent.hover()
+		let reply = app.buttons["Reply"]
+		XCTAssertTrue(reply.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("desktop-hover")
+		reply.hover()
+		sleep(1)
+		XCTAssertTrue(reply.exists, "The buttons should stay visible when the pointer is on them")
+		reply.click()
+		let replying = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Replying to'")).firstMatch
+		XCTAssertTrue(replying.waitForExistence(timeout: 5))
+		XCTAssertTrue(replying.label.contains(prefix), "Replied to the wrong message: \(replying.label)")
+		app.typeKey(".", modifierFlags: .command)
+		XCTAssertTrue(replying.waitForNonExistence(timeout: 5))
+
+		sent.hover()
+		app.buttons["More"].hover()
+		app.buttons["More"].click()
+		XCTAssertTrue(app.buttons["View Source"].waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("desktop-more")
+		app.buttons["View Source"].firstMatch.tap()
+		let closeButton = app.buttons["Close"].firstMatch
+		XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
+		sleep(1)
+		app.typeKey(".", modifierFlags: .command)
+		XCTAssertTrue(closeButton.waitForNonExistence(timeout: 5))
+
+		sent.rightClick()
+		XCTAssertTrue(app.buttons["React"].waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("desktop-context-menu")
+		app.buttons["React"].firstMatch.tap()
+		XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
+		sleep(1)
+		app.typeText("cat")
+		sleep(1)
+		screenshot("desktop-emoji-search")
+		XCTAssertEqual(app.searchFields["Search emoji"].firstMatch.value as? String, "cat")
+	}
+
 	func testMentionOptions() throws {
 		try openRoom()
 		let timeline = app.collectionViews["timeline"]
