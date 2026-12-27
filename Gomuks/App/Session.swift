@@ -46,7 +46,15 @@ final class Session {
 		}
 	}
 	var selectedRoom: RoomReference? { selectedRoomID.map { RoomReference(backendID: id, roomID: $0) } }
-	var panel: Panel?
+	var panel: Panel? {
+		didSet {
+			// Sheets on iPad can get stuck with the safe area of a keyboard that was open behind them. This has to happen
+			// before the sheet is presented, as closing a context menu opens the keyboard again if it's still focused.
+			if panel != nil, panel != oldValue {
+				UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+			}
+		}
+	}
 	var errorMessage: String?
 	/// An event that should be scrolled to once its room is open.
 	var jumpTarget: (roomID: String, eventID: String)?
