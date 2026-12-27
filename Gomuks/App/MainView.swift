@@ -44,6 +44,7 @@ struct MainView: View {
 			// A stack is needed for the toolbar to be updated correctly when switching rooms.
 			NavigationStack {
 				detail
+					.toolbar { closeButton }
 			}
 		}
 		.navigationSplitViewStyle(.balanced)
@@ -61,6 +62,8 @@ struct MainView: View {
 		.onChange(of: session.selectedRoomID) { _, roomID in
 			if roomID != nil {
 				compactColumn = .detail
+			} else if compactColumn == .detail {
+				compactColumn = .content
 			}
 		}
 		.onChange(of: session.filter) { _, filter in
@@ -77,6 +80,25 @@ struct MainView: View {
 				.environment(sessions)
 		}
 		.modifier(SessionAlert(isActive: session.panel == nil))
+	}
+
+	/// The system only adds a back button when the columns are collapsed.
+	@ToolbarContentBuilder
+	private var closeButton: some ToolbarContent {
+		if horizontalSizeClass == .regular, session.selectedRoomID != nil {
+			ToolbarItem(placement: .topBarLeading) {
+				Button("Close room", systemImage: "chevron.backward", action: closeRoom)
+					.keyboardShortcut(.cancelAction)
+			}
+		}
+	}
+
+	private func closeRoom() {
+		session.selectedRoomID = nil
+		// The room list may be hidden on smaller screens, which would leave the screen empty.
+		if !fitsAllColumns {
+			withAnimation { columnVisibility = .doubleColumn }
+		}
 	}
 
 	@ViewBuilder

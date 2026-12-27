@@ -209,12 +209,12 @@ final class PastingTextView: UITextView {
 			commands.append(command("New Line", #selector(insertNewline), "\r", .shift))
 			commands.append(command("New Line", #selector(insertNewline), "\r", .alternate))
 		}
+		if markedTextRange == nil, actions?.cancel() != nil {
+			commands.append(command("Cancel", #selector(cancelContext), UIKeyCommand.inputEscape))
+		}
 		if Platform.isMac, markedTextRange == nil {
 			if actions?.acceptSuggestion() != nil {
 				commands.append(command("Accept Suggestion", #selector(acceptSuggestion), "\t"))
-			}
-			if actions?.cancel() != nil {
-				commands.append(command("Cancel", #selector(cancelContext), UIKeyCommand.inputEscape))
 			}
 			if text.isEmpty {
 				commands.append(command("Edit Last Message", #selector(editLast), UIKeyCommand.inputUpArrow))

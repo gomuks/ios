@@ -314,6 +314,57 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("preferences")
 	}
 
+	/// Has to be run on an iPad with a hardware keyboard, like `testDesktopInteraction`.
+	func testClosingRoom() throws {
+		XCUIDevice.shared.orientation = .landscapeLeft
+		defer { XCUIDevice.shared.orientation = .portrait }
+		try openRoom()
+		let closeButton = app.buttons["Close room"].firstMatch
+		let placeholder = app.staticTexts["No room selected"]
+		XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("close-room")
+		closeButton.tap()
+		XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
+		XCTAssertFalse(closeButton.exists)
+		sleep(1)
+		screenshot("closed-room")
+
+		try openRoom()
+		let events = app.collectionViews["timeline"].otherElements.matching(identifier: "event")
+		try XCTUnwrap(events.allElementsBoundByIndex.last { $0.isHittable }).press(forDuration: 1)
+		XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 5))
+		app.buttons["Reply"].firstMatch.tap()
+		let replying = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Replying to'")).firstMatch
+		XCTAssertTrue(replying.waitForExistence(timeout: 5))
+		sleep(1)
+		app.typeKey(".", modifierFlags: .command)
+		XCTAssertTrue(replying.waitForNonExistence(timeout: 5))
+		XCTAssertTrue(closeButton.exists, "Cancelling a reply shouldn't close the room")
+
+		app.buttons["room-header"].firstMatch.tap()
+		let closeInfo = app.buttons["Close"].firstMatch
+		XCTAssertTrue(closeInfo.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("close-room-info")
+		closeInfo.tap()
+		XCTAssertTrue(closeInfo.waitForNonExistence(timeout: 5))
+		XCTAssertTrue(closeButton.exists)
+		app.typeKey(".", modifierFlags: .command)
+		XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
+
+		try openRoom()
+		XCUIDevice.shared.orientation = .portrait
+		sleep(2)
+		screenshot("close-room-portrait")
+		closeButton.tap()
+		sleep(1)
+		screenshot("closed-room-portrait")
+		try openRoom()
+		sleep(1)
+		screenshot("reopened-room-portrait")
+	}
+
 	/// Has to be run on an iPad.
 	func testCollapsedSpaceList() throws {
 		XCUIDevice.shared.orientation = .landscapeLeft
