@@ -24,7 +24,7 @@ struct RoomStateView: View {
 		.font(.footnote.monospaced())
 		.navigationTitle("Room state")
 		.toolbar { NewEventButton(destination: .state(room)) }
-		.task { try? await session.client.loadRoomState(room) }
+		.task { session.perform { try await session.client.loadRoomState(room) } }
 	}
 
 	private func panel(_ type: String, _ key: String) -> Panel {
@@ -92,7 +92,7 @@ private struct EditableJSONView: View {
 	let content: JSONValue?
 	let type: String
 	var stateKey = ""
-	let destination: EventEditor.Destination
+	let destination: EventDraft.Destination
 	@State private var isEditing = false
 
 	var body: some View {
@@ -111,7 +111,7 @@ private struct EditableJSONView: View {
 		}
 		.sheet(isPresented: $isEditing) {
 			EventEditor(
-				destination: destination, isNew: false,
+				destination: destination, original: content,
 				draft: EventDraft(type: type, stateKey: stateKey, editing: content ?? [:])
 			)
 		}
@@ -119,50 +119,41 @@ private struct EditableJSONView: View {
 }
 
 private struct NewEventButton: ToolbarContent {
-	let destination: EventEditor.Destination
+	let destination: EventDraft.Destination
 	@State private var isCreating = false
 
 	var body: some ToolbarContent {
 		ToolbarItem(placement: .topBarLeading) {
 			Button("New event", systemImage: "plus") { isCreating = true }
 				.sheet(isPresented: $isCreating) {
-					EventEditor(destination: destination, isNew: true, draft: EventDraft())
+					EventEditor(destination: destination, original: nil, draft: EventDraft())
 				}
 		}
 	}
 }
 
 private struct EventEditor: View {
-	enum Destination {
-		case state(RoomStore)
-		/// Global account data if the room is nil.
-		case accountData(RoomStore?)
-	}
-
-	let destination: Destination
-	let isNew: Bool
+	let destination: EventDraft.Destination
 
 	@Environment(Session.self) private var session
 	@Environment(\.dismiss) private var dismiss
-	@State private var original: EventDraft
+	/// The content when the editor was opened, or nil for new events.
+	@State private var original: JSONValue?
+	@State private var initialDraft: EventDraft
 	@State private var draft: EventDraft
 	@State private var isSaving = false
 	@State private var errorMessage: String?
+	@State private var conflict: EventDraft.ConflictError?
 
-	private var hasChanges: Bool { draft != original }
+	private var hasChanges: Bool { draft != initialDraft }
+	private var isNew: Bool { original == nil }
 
 	private var isState: Bool {
 		if case .state = destination { true } else { false }
 	}
 
 	private var replacesExisting: Bool {
-		guard isNew else {
-			return false
-		}
-		return switch destination {
-		case .state(let room): room.stateEvent(draft.type, draft.stateKey) != nil
-		case .accountData(let room): (room?.accountData ?? session.store.accountData)[draft.type] != nil
-		}
+		isNew && session.store.content(of: draft, in: destination) != nil
 	}
 
 	private var title: String {
@@ -172,10 +163,10 @@ private struct EventEditor: View {
 		}
 	}
 
-	init(destination: Destination, isNew: Bool, draft: EventDraft) {
+	init(destination: EventDraft.Destination, original: JSONValue?, draft: EventDraft) {
 		self.destination = destination
-		self.isNew = isNew
-		_original = State(initialValue: draft)
+		_original = State(initialValue: original)
+		_initialDraft = State(initialValue: draft)
 		_draft = State(initialValue: draft)
 	}
 
@@ -189,6 +180,18 @@ private struct EventEditor: View {
 		}
 		.interactiveDismissDisabled(isSaving || hasChanges)
 		.errorAlert($errorMessage)
+		.alert(
+			isNew ? "Replace existing content?" : "Replace newer changes?",
+			isPresented: Binding { conflict != nil } set: { if !$0 { conflict = nil } },
+			presenting: conflict
+		) { conflict in
+			Button("Replace", role: .destructive) { save(replacing: conflict.current) }
+			Button("Keep editing", role: .cancel) {}
+		} message: { _ in
+			Text(isNew
+				? "This already exists. Saving will replace its current content."
+				: "This was changed somewhere else while you were editing it. Saving will overwrite those changes.")
+		}
 	}
 
 	private var form: some View {
@@ -235,24 +238,20 @@ private struct EventEditor: View {
 			if isSaving {
 				ProgressView()
 			} else {
-				Button(role: .confirm, action: save).disabled(!hasChanges || !draft.isValid)
+				Button(role: .confirm) { save(replacing: original) }.disabled(!hasChanges || !draft.isValid)
 			}
 		}
 	}
 
-	private func save() {
+	private func save(replacing expected: JSONValue?) {
 		isSaving = true
 		Task {
 			defer { isSaving = false }
 			do {
-				let content = try draft.parsedContent()
-				switch destination {
-				case .state(let room):
-					try await session.client.setState(draft.type, stateKey: draft.stateKey, content, in: room)
-				case .accountData(let room):
-					try await session.client.setAccountData(draft.type, content, roomID: room?.roomID)
-				}
+				try await session.client.save(draft, to: destination, replacing: expected)
 				dismiss()
+			} catch let error as EventDraft.ConflictError {
+				conflict = error
 			} catch {
 				errorMessage = error.localizedDescription
 			}
