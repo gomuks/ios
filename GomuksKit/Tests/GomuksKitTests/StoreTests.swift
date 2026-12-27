@@ -443,6 +443,19 @@ struct StoreTests {
 		#expect(reloaded.value(.sendReadReceipts, at: .roomDevice, roomID: "!a")?.bool == true)
 	}
 
+	@Test func sendsWithEnterByDefaultOnMac() {
+		#expect(Preference.ctrlEnterSend.defaultValue(onMac: true) == false)
+		#expect(Preference.ctrlEnterSend.defaultValue(onMac: false) == true)
+		#expect(Preference.uploadDialog.defaultValue(onMac: true) == Preference.uploadDialog.defaultValue(onMac: false))
+		for value in [true, false] {
+			preferences.setAccount(["ctrl_enter_send": .bool(value)])
+			#expect(preferences.bool(.ctrlEnterSend, roomID: "!a") == value)
+			preferences.setLocal(.ctrlEnterSend, .bool(!value), roomID: nil)
+			#expect(preferences.bool(.ctrlEnterSend, roomID: "!a") == !value)
+			preferences.setLocal(.ctrlEnterSend, nil, roomID: nil)
+		}
+	}
+
 	@Test func restoresRoomListFromCache() async throws {
 		let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).db")
 		let cache = StateCache(path: url)

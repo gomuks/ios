@@ -39,6 +39,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 	case showDateSeparators = "show_date_separators"
 	case showRoomEmojiPacks = "show_room_emoji_packs"
 	case uploadDialog = "upload_dialog"
+	case ctrlEnterSend = "ctrl_enter_send"
 	case hideFingerprint = "hide_fingerprint"
 	case roomListPreview = "room_list_preview"
 	case roomListStyle = "room_list_style"
@@ -70,8 +71,12 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		}
 	}
 
-	public var defaultValue: JSONValue {
+	public var defaultValue: JSONValue { defaultValue(onMac: Platform.isMac) }
+
+	func defaultValue(onMac isMac: Bool) -> JSONValue {
 		switch self {
+		// Same as the check for mobile devices in web.
+		case .ctrlEnterSend: .bool(!isMac)
 		case .showMediaPreviews, .autoplayGIFs, .showInviteAvatars, .codeBlockLineWrap, .messageBubbles, .smallReplies,
 			.hideFingerprint, .pinFavorites, .pinLowPriority, .muteLowPriority, .alphabeticalOrder:
 			false
@@ -113,6 +118,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .showDateSeparators: "Show date separators"
 		case .showRoomEmojiPacks: "Show room emoji packs"
 		case .uploadDialog: "Show upload options"
+		case .ctrlEnterSend: "Use Ctrl+Enter to send"
 		case .hideFingerprint: "Hide fingerprint"
 		case .roomListPreview: "Previews in room list"
 		case .roomListStyle: "Room list style"
@@ -148,6 +154,10 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .showDateSeparators: "Whether messages on different days should have a date separator between them."
 		case .showRoomEmojiPacks: "If disabled, only your personal emoji packs are shown in all rooms."
 		case .uploadDialog: "Whether files can be renamed, resized, converted, etc before uploading them."
+		case .ctrlEnterSend: """
+			Disable sending on enter and use Ctrl+Enter or ⌘Enter for sending instead. \
+			If disabled, Shift+Enter adds a new line.
+			"""
 		case .hideFingerprint: "Avoid sending data that's easily fingerprintable."
 		case .roomListPreview: "Should the room list have previews of message contents?"
 		case .roomListStyle: "Change how much space room list entries take."
