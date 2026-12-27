@@ -329,10 +329,11 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("spaces-expanded")
 		app.buttons["Collapse sidebar"].tap()
 		XCTAssertTrue(expand.waitForExistence(timeout: 5))
-		XCTAssertTrue(title.waitForNonExistence(timeout: 5))
 		sleep(1)
 		screenshot("spaces-collapsed")
-		app.descendants(matching: .any)["Direct Chats"].firstMatch.tap()
+		let row = app.buttons["Direct Chats"].firstMatch
+		XCTAssertLessThan(row.frame.width, 64)
+		row.tap()
 		XCTAssertTrue(app.navigationBars["Direct Chats"].waitForExistence(timeout: 5))
 		app.buttons["settings"].firstMatch.tap()
 		XCTAssertTrue(app.staticTexts["Device preferences"].waitForExistence(timeout: 5))

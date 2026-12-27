@@ -116,7 +116,10 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   new places. Animating the actual layout would move the top of the message, as SwiftUI and UIKit aren't exactly in sync.
 * Column widths of a split view aren't animatable, so `AnimatedColumnWidth` in `MainView` changes the width on every frame.
   Everything in the columns is laid out each time, so views that don't have to change size should have a fixed one.
-  `SpaceList` has its own header, as toolbar items move separately from the column and are hidden in a menu when it's narrow.
+  `CollapsibleSpaceList` has its own header, as toolbar items move separately from the column and are hidden in a menu when
+  it's narrow. It isn't a `List`, so that the icons stay in place and the edge of the column covers the rest of the rows.
+* Truncated text is only as wide as the characters that fit, so a view that hugs it changes size in steps and jitters when
+  the width of the column changes. `WidthLimit` in `RoomView` uses the entire width instead.
 * Some modifiers are too slow for list and timeline rows: dialogs and alerts have to be attached to the list instead, and
   `Text.LayoutKey` must only be read for messages that need it. Cells must always be reused for the same type of content.
 * Use `Animation.keyboard` for anything that changes the height of the composer. It often changes along with the

@@ -35,7 +35,8 @@ struct MainView: View {
 		NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
 			SpaceList(isCollapsed: fitsAllColumns ? $isSpaceListCollapsed : nil)
 				.modifier(AnimatedColumnWidth(
-					width: fitsAllColumns && isSpaceListCollapsed ? SpaceList.collapsedWidth : SpaceList.width
+					width: fitsAllColumns && isSpaceListCollapsed
+						? CollapsibleSpaceList.collapsedWidth : CollapsibleSpaceList.width
 				))
 		} content: {
 			RoomListView(isCompact: horizontalSizeClass == .compact, filter: session.filter ?? .all)
