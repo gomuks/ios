@@ -120,8 +120,8 @@ private struct CollapsibleRow<Icon: View, Accessory: View>: View {
 		let size = CollapsibleSpaceList.selectionSize
 		HStack(spacing: 0) {
 			Button { session.filter = filter } label: {
-				// The edge of the column would cut off the first letter of the title without the additional spacing.
-				HStack(spacing: isCollapsed ? 20 : 8) {
+				// Collapsing only uses offsets, as titles that are truncated differently don't move along with the rest.
+				HStack(spacing: 8) {
 					icon
 						.frame(width: size, height: size)
 						.overlay(alignment: .topTrailing) {
@@ -133,8 +133,13 @@ private struct CollapsibleRow<Icon: View, Accessory: View>: View {
 						}
 						// The width of the column is fixed, and larger badges would cover the icons.
 						.dynamicTypeSize(...DynamicTypeSize.xLarge)
-						.padding(.leading, isCollapsed ? 0 : indentation)
-					Text(title).lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+						.offset(x: isCollapsed ? -indentation : 0)
+						.padding(.leading, indentation)
+					Text(title)
+						.lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+						.fixedSize(horizontal: false, vertical: true)
+						// The edge of the column would cut off the first letter otherwise.
+						.offset(x: isCollapsed ? 12 : 0)
 					Spacer(minLength: 0)
 					if let badge {
 						Text(badge.count, format: .number)
