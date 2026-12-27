@@ -24,17 +24,6 @@ struct ShareBackend: Identifiable {
 	}
 }
 
-struct ShareDestination: Identifiable, Hashable {
-	let backendID: BackendID
-	let connection: any BackendConnection
-	let target: ShareTarget
-
-	var id: RoomReference { RoomReference(backendID: backendID, roomID: target.id) }
-
-	static func == (left: Self, right: Self) -> Bool { left.id == right.id }
-	func hash(into hasher: inout Hasher) { hasher.combine(id) }
-}
-
 struct ShareView: View {
 	@State private var path: [ShareDestination]
 	@State private var query = ""
@@ -121,7 +110,7 @@ private struct ShareComposer: View {
 	@State private var error: String?
 
 	private var canSend: Bool {
-		!content.isLoading && !isSending && content.uploads.map {
+		!content.isLoading && !isSending && content.uploads(for: destination).map {
 			!$0.isEmpty || !content.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 		} ?? false
 	}
@@ -147,7 +136,7 @@ private struct ShareComposer: View {
 			if let error = error ?? content.error {
 				Text(error).foregroundStyle(.red)
 			}
-			if hasFailedUploads || (error != nil && content.uploads == nil) {
+			if hasFailedUploads || (error != nil && content.uploads(for: destination) == nil) {
 				Button("Retry") { Task { await upload() } }
 			}
 		}
@@ -163,6 +152,7 @@ private struct ShareComposer: View {
 			}
 		}
 		.interactiveDismissDisabled(isSending)
+		.navigationBarBackButtonHidden(isSending)
 		.task(id: content.isLoading) {
 			if !content.isLoading {
 				await upload()
@@ -174,6 +164,7 @@ private struct ShareComposer: View {
 		error = nil
 		do {
 			try await content.upload(to: destination)
+		} catch is CancellationError {
 		} catch {
 			self.error = error.localizedDescription
 		}
@@ -186,6 +177,8 @@ private struct ShareComposer: View {
 			do {
 				try await content.send(to: destination)
 				onSent()
+			} catch is CancellationError {
+				isSending = false
 			} catch {
 				self.error = error.localizedDescription
 				isSending = false

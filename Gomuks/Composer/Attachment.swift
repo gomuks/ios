@@ -25,6 +25,8 @@ final class Attachment: Identifiable {
 	var thumbnail: UIImage?
 	private let uploadedName: String
 	@ObservationIgnored private var task: Task<Void, Never>?
+	/// Changes when an upload is started or cancelled, as results of old ones may still arrive after that.
+	@ObservationIgnored private var uploadID = UUID()
 
 	init(file: URL, isVoice: Bool = false) {
 		self.file = file
@@ -69,19 +71,24 @@ final class Attachment: Identifiable {
 		guard let file, let options else {
 			return
 		}
+		cancel()
+		let id = uploadID
 		state = .uploading(0)
 		task = Task {
 			do {
 				let content = try await connection.upload(file: file, options: options) { progress in
 					Task { @MainActor in
-						if case .uploading(let previous) = self.state, progress > previous {
+						if id == self.uploadID, case .uploading(let previous) = self.state, progress > previous {
 							self.state = .uploading(progress)
 						}
 					}
 				}
+				guard id == uploadID else {
+					return
+				}
 				state = .ready(content)
 			} catch {
-				guard !Task.isCancelled else {
+				guard id == uploadID else {
 					return
 				}
 				state = .failed(error.localizedDescription)
@@ -90,6 +97,7 @@ final class Attachment: Identifiable {
 	}
 
 	func cancel() {
+		uploadID = UUID()
 		task?.cancel()
 	}
 

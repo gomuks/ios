@@ -96,6 +96,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Composer/Attachment.swift,
+				Composer/SharedContent.swift,
 				Shared/Theme.swift,
 			);
 			target = A00000000000000000000050 /* GomuksShare */;

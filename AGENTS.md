@@ -71,8 +71,9 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   `GomuksNotifications` extension decrypts and displays messages. The extension gets the credentials and the
   encryption key through a shared keychain group, and must stay below the 24 MB memory limit of the system.
 * The `GomuksShare` extension only uses `BackendConnection`, not `Client`. `ShareSuggestions` saves a list of recent
-  rooms of each backend for it in the shared keychain group. The few files it needs from the app are listed as
-  membership exceptions of the `Gomuks` folder in the project file.
+  rooms of each backend for it in the shared keychain group. `SharedContent` makes sure that files are only sent to the
+  backend and type of room (encrypted or not) that they were uploaded for. The few files it needs from the app are
+  listed as membership exceptions of the `Gomuks` folder in the project file.
 * Sent messages are shown immediately using placeholders in `RoomStore`, which are replaced by the event from the response
   of the backend. `TimelineItem.id` stays the same, so use it instead of the row ID to identify rows. `MessageFlight`
   animates them from the composer to the timeline.
