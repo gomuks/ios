@@ -11,7 +11,9 @@ extension NSItemProvider {
 				return mediaType
 			}
 			let isText = types.contains { $0.conforms(to: .url) || $0.conforms(to: .text) }
-			return isText && suggestedName == nil || types.contains { $0.conforms(to: .url) } ? nil : types.first(where: \.isFile)
+			// Macs don't provide the names of files before they're dropped, but text always includes a UTF-8 version.
+			let isFile = suggestedName != nil || Platform.isMac && !types.contains(.utf8PlainText)
+			return isText && !isFile || types.contains { $0.conforms(to: .url) } ? nil : types.first(where: \.isFile)
 		}
 		// Files can also include their name as text and their icon as an image.
 		let content = types.filter { $0.isFile && !$0.conforms(to: .icns) }

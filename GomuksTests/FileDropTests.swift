@@ -58,6 +58,16 @@ final class FileDropTests: XCTestCase {
 		XCTAssertNil(provider([.url, .utf8PlainText], name: "Example").attachmentType)
 	}
 
+	/// Needs `TEST_RUNNER_GOMUKS_SIMULATE_MAC`. Names are only available after dropping the files there.
+	func testUnnamedTextFiles() throws {
+		try XCTSkipUnless(Platform.isMac)
+		XCTAssertEqual(provider([.plainText]).attachmentType, .plainText)
+		XCTAssertEqual(provider([.swiftSource]).attachmentType, .swiftSource)
+		XCTAssertNil(provider([.utf8PlainText, .html]).attachmentType)
+		XCTAssertNil(provider([.url]).attachmentType)
+		XCTAssertNil(provider([.folder]).attachmentType)
+	}
+
 	private func load(_ provider: NSItemProvider) async throws -> URL {
 		let file = try await provider.attachment(try XCTUnwrap(provider.attachmentType))
 		files.append(file.deletingLastPathComponent())

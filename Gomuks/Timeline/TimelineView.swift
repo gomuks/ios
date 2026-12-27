@@ -166,6 +166,11 @@ struct TimelineView: UIViewRepresentable {
 			collectionView.frame = container.bounds
 			collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 			container.addSubview(collectionView)
+			// On Macs, the interaction added along with the data source prevents `FileDropTarget`
+			// from receiving anything that's dropped on the timeline.
+			for interaction in collectionView.interactions where interaction is UIDropInteraction {
+				collectionView.removeInteraction(interaction)
+			}
 			context.displayedItems = { [weak self] in self?.displayedItems ?? [] }
 			if Platform.isMac {
 				hover = TimelineHover(in: container) { [weak self] location in
