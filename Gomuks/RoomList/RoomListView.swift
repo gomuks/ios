@@ -34,10 +34,11 @@ struct RoomListView: View {
 		List(rooms, selection: $session.selectedRoomID) { room in
 			RoomRow(room: room)
 				.modifier(RoomActions(entry: room) { leavingRoom = room })
+				// The default margin is missing next to the sidebar on iOS 27.3.
+				.listRowInsets(.leading, isCompact ? nil : 16)
 		}
 		.listStyle(.plain)
-		// The list extends below the sidebar, where the background of the selected room would be visible. Adding padding to
-		// avoid that removes the margins of the rows on iOS 27.3.
+		// The list extends below the sidebar, where the background of the selected room would be visible.
 		.mask { Rectangle().ignoresSafeArea(edges: .vertical) }
 		.onAppear { frozen = nil }
 		.onDisappear { frozen = FrozenRooms(filter: filter, query: query, rooms: rooms) }
