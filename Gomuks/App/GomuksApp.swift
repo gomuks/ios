@@ -26,6 +26,13 @@ struct GomuksApp: App {
 		}
 		.onChange(of: scenePhase, initial: true) { _, phase in
 			sessions.scenePhaseChanged(to: phase)
+			// iPads resize the app in the background to take screenshots in both orientations. The app is often suspended
+			// before the animations caused by that finish, so the columns would slide into place after reopening it.
+			if phase == .background {
+				UIView.setAnimationsEnabled(false)
+			} else if phase == .active {
+				UIView.setAnimationsEnabled(true)
+			}
 		}
 	}
 }
