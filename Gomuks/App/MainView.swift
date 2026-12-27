@@ -7,7 +7,9 @@ struct MainView: View {
 	@State private var compactColumn: NavigationSplitViewColumn
 	@State private var columnVisibility = NavigationSplitViewVisibility.automatic
 	@State private var width = 0.0
-	@AppStorage("collapsed-space-list") private var isSpaceListCollapsed = false
+	/// Changes to `AppStorage` can't be animated, so it's only used for remembering the state.
+	@State private var isSpaceListCollapsed: Bool
+	@AppStorage("collapsed-space-list") private var savedCollapsedState = false
 	@Environment(SessionManager.self) private var sessions
 
 	private var client: Client { session.client }
@@ -18,6 +20,7 @@ struct MainView: View {
 		self.session = session
 		// The room is already selected when switching back to another backend or opening it from a notification.
 		_compactColumn = State(initialValue: session.selectedRoomID == nil ? .content : .detail)
+		_isSpaceListCollapsed = State(initialValue: _savedCollapsedState.wrappedValue)
 	}
 
 	var body: some View {
@@ -31,7 +34,8 @@ struct MainView: View {
 	private var splitView: some View {
 		NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
 			SpaceList(isCollapsed: fitsAllColumns ? $isSpaceListCollapsed : nil)
-				.navigationSplitViewColumnWidth(fitsAllColumns && isSpaceListCollapsed ? 80 : 280)
+				// The button in the toolbar is aligned with the centered icons at this width.
+				.navigationSplitViewColumnWidth(fitsAllColumns && isSpaceListCollapsed ? 64 : 280)
 		} content: {
 			RoomListView(isCompact: horizontalSizeClass == .compact, filter: session.filter ?? .all)
 		} detail: {
@@ -42,6 +46,7 @@ struct MainView: View {
 		}
 		.navigationSplitViewStyle(.balanced)
 		.onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
+		.onChange(of: isSpaceListCollapsed) { _, isCollapsed in savedCollapsedState = isCollapsed }
 		.onChange(of: fitsAllColumns) { _, fitsAllColumns in
 			columnVisibility = fitsAllColumns ? .all : .automatic
 		}

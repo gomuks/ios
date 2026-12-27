@@ -32,7 +32,7 @@ struct SpaceList: View {
 					}
 				} header: {
 					if !showsOnlyIcons {
-						Text("Spaces")
+						Text("Spaces").lineLimit(1)
 					}
 				}
 			}
@@ -47,10 +47,19 @@ struct SpaceList: View {
 				ToolbarSpacer(.fixed, placement: .primaryAction)
 				ToolbarItem(placement: .primaryAction) {
 					Button(isCollapsed.wrappedValue ? "Expand sidebar" : "Collapse sidebar", systemImage: "sidebar.leading") {
-						withAnimation { isCollapsed.wrappedValue.toggle() }
+						toggle(isCollapsed)
 					}
 				}
 			}
+		}
+	}
+
+	/// SwiftUI doesn't animate the widths of columns, so the change has to be applied inside a UIKit animation.
+	private func toggle(_ isCollapsed: Binding<Bool>) {
+		let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+		UIView.animate(springDuration: 0.35, bounce: 0) {
+			withAnimation(.smooth(duration: 0.35)) { isCollapsed.wrappedValue.toggle() }
+			windows.forEach { $0.layoutIfNeeded() }
 		}
 	}
 
@@ -66,6 +75,8 @@ struct SpaceList: View {
 		} else {
 			Label(filter.title(in: store), systemImage: filter.icon)
 				.badge(UnreadBadgeText(counts: counts).text)
+				// The text would be wrapped into many lines at the start of the expand animation.
+				.lineLimit(1)
 				.tag(filter)
 		}
 	}
