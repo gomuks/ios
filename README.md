@@ -8,7 +8,7 @@ Unlike the backend and web frontend, this is a write-only project. The code shou
 
 ## Requirements
 * A gomuks backend that has already been logged into Matrix and verified using another frontend.
-* iOS or iPadOS 26 or higher.
+* iOS or iPadOS 26 or higher. The iPad app can also be used on Macs with Apple silicon.
 * Xcode 27 for building.
 
 HTTPS is required except for `.local` domains, unqualified host names and IP addresses in the local network.
@@ -43,7 +43,7 @@ and the following variables:
 * `GomuksNotifications` is the notification service extension, which decrypts pushes before they're displayed.
 * `GomuksShare` is the share extension for sending text, links and files from other apps.
 * `GomuksTests` lays out messages at the size and nesting limits and in the bubble layout, and tests switching between
-  backends. It runs inside the app, but doesn't need a backend.
+  backends and dropping files. It runs inside the app, but doesn't need a backend.
 * `GomuksUITests` walks through the app using a real backend and takes screenshots.
 
 ### UI tests
@@ -63,6 +63,9 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks -destination 'platform=
 `testMultipleBackends` also needs a second backend in `TEST_RUNNER_GOMUKS_SECOND_SERVER`,
 `TEST_RUNNER_GOMUKS_SECOND_USERNAME` and `TEST_RUNNER_GOMUKS_SECOND_PASSWORD`. It doesn't send any messages. Backends added
 in the app are removed whenever it's launched with the environment variables above.
+
+`testDesktopInteraction` enables the interactions for Macs in an iPad simulator using `GOMUKS_SIMULATE_MAC`, which any debug
+build supports. It needs a hardware keyboard, so Device Hub has to be opened right after booting the simulator.
 
 Debug builds block all commands that change something outside `GOMUKS_WRITE_ROOM` when it's set.
 Some tests expect specific messages to exist in the room. `testMediaLinks` needs a space-separated list of `mxc://` URIs in

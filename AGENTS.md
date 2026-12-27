@@ -80,12 +80,17 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   with unsupported commands are displayed as source code.
 * `CommandInvocation` parses commands the same way as gomuks web, and shares its test data in `Resources/commands`. Commands
   from `Client.store.commands` are executed by the backend, except for the ones in `Session.runLocally`.
-* Preferences use the same keys and defaults as web, except that low bandwidth mode is enabled by default. Don't add one to `Preference` before something uses it.
+* Preferences use the same keys and defaults as web, except that low bandwidth mode is enabled by default. The default of
+  `ctrlEnterSend` depends on the platform, like in web. Don't add one to `Preference` before something uses it.
 * The bubble layout (`messageBubbles`, which web doesn't have) is another arrangement of the same parts in `EventRow`. It's
   only used in timelines, not in lists like pinned messages. Content that has its own background should use `MessageCard`, so
   that it isn't drawn twice inside a bubble. `MessageBubbleTests` renders all message types without a backend.
 * Message HTML comes from the backend's `sanitized_html`, and is parsed into `RichText` and rendered natively. Don't
   use web views.
+* Macs run the iPad app ("Designed for iPad"), there's no Catalyst or native target. `Platform.isMac` enables interactions
+  that need a pointer and a hardware keyboard, such as `TimelineHover`, which replaces swiping to reply and the reaction bar.
+  iPads must keep working with touch, so don't enable them based on the size of the screen. Running on a Mac needs a
+  signed build, but `GOMUKS_SIMULATE_MAC` enables the same things in the simulator.
 * Unsupported events must stay visible as hidden events rather than being dropped.
 * Media isn't re-encoded in the app. Conversions are requested from the backend, and unplayable files can be shared.
 
@@ -115,6 +120,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * Media players can't use the auth cookie, so they need the URL from `playableMediaURL`.
 * `xcrun simctl push` displays notifications without running the service extension, so changes to it have to be tested
   with real pushes. Notification permission isn't requested when logging in with the UI test environment variables.
+* Keyboard shortcuts in sheets only work while something in the sheet is focused, and never on toolbar buttons. Use
+  `dialogKeys` for closing with escape.
 * Columns of a split view can have a compact size class on iPad. Read `horizontalSizeClass` in `MainView` instead.
 * User-installed root certificates must keep working, so don't replace the default server trust evaluation.
 * The project file uses synchronized folders, which means new files don't need to be added to it.
