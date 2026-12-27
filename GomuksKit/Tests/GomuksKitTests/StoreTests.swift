@@ -25,7 +25,7 @@ struct StoreTests {
 
 	private func event(_ rowID: Int, _ text: String, room: String = "!a", _ extra: [String: JSONValue] = [:]) -> JSONValue {
 		JSONValue.object([
-			"rowid": .int(Int64(rowID)), "timeline_rowid": .int(Int64(rowID)), "room_id": .string(room),
+			"rowid": .int(Int64(rowID)), "timeline_rowid": 0, "room_id": .string(room),
 			"event_id": .string("$\(rowID)"), "sender": "@you:example.com", "type": "m.room.message",
 			"timestamp": .int(Int64(rowID) * 1000), "content": ["msgtype": "m.text", "body": .string(text)],
 		]).merging(extra)
@@ -190,6 +190,61 @@ struct StoreTests {
 		sync(["rooms": ["!a": ["receipts": ["$2": [["user_id": "@you:example.com", "event_id": "$2", "timestamp": 2]]]]]])
 		#expect(room.receipts(for: ["$1"]).isEmpty)
 		#expect(room.receipts(for: ["$2"]).map(\.userID) == ["@you:example.com"])
+	}
+
+	private func receipts(_ eventIDs: String...) -> JSONValue {
+		.object(Dictionary(uniqueKeysWithValues: eventIDs.map {
+			($0, [["user_id": "@you:example.com", "event_id": .string($0), "timestamp": 1]])
+		}))
+	}
+
+	private func timeline(_ rows: [Int: Int]) -> JSONValue {
+		.array(rows.sorted { $0.key < $1.key }.map {
+			["timeline_rowid": .int(Int64($0.key)), "event_rowid": .int(Int64($0.value))]
+		})
+	}
+
+	@Test func keepsNewestReceipt() throws {
+		sync(["rooms": ["!a": [
+			"meta": meta("!a", name: "A", timestamp: 1), "events": [event(1, "a"), event(2, "b"), event(3, "c")],
+			"timeline": timeline([1: 1, 2: 2, 3: 3]), "receipts": receipts("$1", "$3", "$2"),
+		]]])
+		let room = try #require(store.rooms["!a"])
+		#expect(room.receipts(for: ["$1", "$2", "$3"]).map(\.eventID) == ["$3"])
+		// Existing events are sent again when they change.
+		sync(["rooms": ["!a": ["events": [event(3, "edited")], "receipts": receipts("$2", "$3")]]])
+		#expect(room.receipts(for: ["$1", "$2", "$3"]).map(\.eventID) == ["$3"])
+		sync(["rooms": ["!a": [
+			"events": [event(4, "d")], "timeline": timeline([4: 4]), "receipts": receipts("$4"),
+		]]])
+		#expect(room.receipts(for: ["$1", "$2", "$3", "$4"]).map(\.eventID) == ["$4"])
+	}
+
+	@Test func loadsReceiptsAgainAfterTimelineReset() throws {
+		sync(["rooms": ["!a": [
+			"meta": meta("!a", name: "A", timestamp: 1), "events": [event(1, "a")],
+			"timeline": timeline([1: 1]), "receipts": receipts("$1"),
+		]]])
+		let room = try #require(store.rooms["!a"])
+		sync(["rooms": ["!a": [
+			"reset": true, "events": [event(5, "b", ["sender": "@other:example.com"])], "timeline": timeline([2: 5]),
+		]]])
+		#expect(room.receipts(for: ["$1", "$5"]).isEmpty)
+		let old = try #require(Event(event(1, "a", ["timeline_rowid": -2])))
+		room.applyPagination(events: [old], related: [], receipts: Receipt.parseMap(receipts("$1")), reset: false)
+		#expect(room.receipts(for: ["$1", "$5"]).map(\.eventID) == ["$1"])
+	}
+
+	@Test func movesReceiptsPastUnsentEvents() throws {
+		sync(["rooms": ["!a": ["meta": meta("!a", name: "A", timestamp: 1)]]])
+		let room = try #require(store.rooms["!a"])
+		room.applyOutgoing(try #require(Event(event(1, "a"))))
+		sync(["rooms": ["!a": ["receipts": receipts("$1")]]])
+		#expect(room.receipts(for: ["$1"]).count == 1)
+		sync(["rooms": ["!a": [
+			"events": [event(2, "b")], "timeline": timeline([1: 2]), "receipts": receipts("$2"),
+		]]])
+		#expect(room.receipts(for: ["$1", "$2"]).map(\.eventID) == ["$2"])
 	}
 
 	@Test func filtersBySpaceRecursively() {

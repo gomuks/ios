@@ -49,6 +49,8 @@ public final class RoomStore: Identifiable {
 	@ObservationIgnored private var state: [String: [String: EventRowID]] = [:]
 	@ObservationIgnored private var eventsByRowID: [EventRowID: Event] = [:]
 	@ObservationIgnored private var rowIDsByEventID: [String: EventRowID] = [:]
+	/// Positions of the events in the live timeline. Events in syncs don't contain their own position.
+	@ObservationIgnored private var timelineRowIDs: [EventRowID: TimelineRowID] = [:]
 	@ObservationIgnored private var receiptsByEvent: [String: [Receipt]] = [:]
 	@ObservationIgnored private var receiptsByUser: [String: Receipt] = [:]
 	@ObservationIgnored private var memberCache: [RoomMember]?
@@ -249,25 +251,27 @@ public final class RoomStore: Identifiable {
 			rows = sync.timeline ?? []
 			pendingEvents = []
 			commandOutputs = []
+			clearReceipts()
 		} else if let timeline = sync.timeline {
 			rows.append(contentsOf: timeline)
 		}
 		if sync.reset || !sync.events.isEmpty || sync.timeline?.isEmpty == false {
 			rebuildTimeline()
 		}
-		for (eventID, receipts) in sync.receipts {
-			apply(receipts, eventID: eventID, override: false)
-		}
+		apply(sync.receipts)
 	}
 
 	func applyPagination(events: [Event], related: [Event], receipts: [String: [Receipt]], reset: Bool) {
 		store(related.filter { eventsByRowID[$0.rowID] == nil } + events)
 		let newRows = events.reversed().map { TimelineRow(timelineRowID: $0.timelineRowID, eventRowID: $0.rowID) }
-		rows = reset ? newRows : newRows + rows
-		rebuildTimeline()
-		for (eventID, eventReceipts) in receipts {
-			apply(eventReceipts, eventID: eventID, override: true)
+		if reset {
+			rows = newRows
+			clearReceipts()
+		} else {
+			rows = newRows + rows
 		}
+		rebuildTimeline()
+		apply(receipts)
 	}
 
 	func apply(_ event: Event, pending: Bool = false, viewRedacted: Bool = false) {
@@ -364,6 +368,7 @@ public final class RoomStore: Identifiable {
 			event.timelineRowID = row.timelineRowID
 			return event
 		} + pendingEvents.compactMap { eventsByRowID[$0] }
+		timelineRowIDs = Dictionary(events.map { ($0.rowID, $0.timelineRowID) }) { _, last in last }
 		for (rowID, previous) in commandOutputs {
 			guard let output = eventsByRowID[rowID] else {
 				continue
@@ -514,23 +519,45 @@ public final class RoomStore: Identifiable {
 		}
 	}
 
-	private func apply(_ receipts: [Receipt], eventID: String, override: Bool) {
-		guard let event = event(eventID), event.timelineRowID != 0 else {
+	private func apply(_ receipts: [String: [Receipt]]) {
+		guard !receipts.isEmpty else {
 			return
 		}
-		let applied = receipts.compactMap { receipt -> Receipt? in
-			var receipt = receipt
-			receipt.timelineRowID = event.timelineRowID > Event.unsentTimelineRowIDBase ? 1 : event.timelineRowID
-			if let existing = receiptsByUser[receipt.userID] {
-				guard existing.timelineRowID < event.timelineRowID else {
-					return nil
-				}
-				receiptsByEvent[existing.eventID]?.removeAll { $0.userID == receipt.userID }
+		for (eventID, eventReceipts) in receipts {
+			guard let position = timelineRowID(of: eventID) else {
+				continue
 			}
-			receiptsByUser[receipt.userID] = receipt
-			return receipt
-		}.sorted { $0.timestamp < $1.timestamp }
-		receiptsByEvent[eventID] = override ? applied : (receiptsByEvent[eventID] ?? []) + applied
+			for receipt in eventReceipts.sorted(by: { $0.timestamp < $1.timestamp }) {
+				if let existing = receiptsByUser[receipt.userID] {
+					guard existing.eventID != eventID, isBefore(existing, position) else {
+						continue
+					}
+					receiptsByEvent[existing.eventID]?.removeAll { $0.userID == receipt.userID }
+				}
+				receiptsByUser[receipt.userID] = receipt
+				receiptsByEvent[eventID, default: []].append(receipt)
+			}
+		}
+		receiptRevision += 1
+	}
+
+	private func timelineRowID(of eventID: String) -> TimelineRowID? {
+		rowIDsByEventID[eventID].flatMap { timelineRowIDs[$0] }
+	}
+
+	private func isBefore(_ receipt: Receipt, _ position: TimelineRowID) -> Bool {
+		guard let current = timelineRowID(of: receipt.eventID) else {
+			return true
+		}
+		// The real position of unsent events isn't known yet, so receipts must be able to move past them.
+		return current > Event.unsentTimelineRowIDBase || current < position
+	}
+
+	/// Must be called when the timeline is reset, as older events get lower positions than before when they're loaded again.
+	/// Pagination returns the receipts for them.
+	private func clearReceipts() {
+		receiptsByEvent = [:]
+		receiptsByUser = [:]
 		receiptRevision += 1
 	}
 
@@ -588,8 +615,7 @@ public final class RoomStore: Identifiable {
 		rows = []
 		pendingEvents = []
 		commandOutputs = []
-		receiptsByEvent = [:]
-		receiptsByUser = [:]
+		clearReceipts()
 		requestedMembers = []
 		requestedEvents = []
 		pollResponses = [:]

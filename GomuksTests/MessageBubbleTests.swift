@@ -45,7 +45,7 @@ final class MessageBubbleTests: XCTestCase {
 	) {
 		let id = Int64(events.count + 1)
 		events.append(JSONValue.object([
-			"rowid": .int(id), "timeline_rowid": .int(id), "room_id": .string(roomID), "event_id": .string("$\(id)"),
+			"rowid": .int(id), "timeline_rowid": 0, "room_id": .string(roomID), "event_id": .string("$\(id)"),
 			"sender": .string(sender), "type": .string(type), "timestamp": .int(1_700_000_000_000 + id * 1000),
 			"content": content,
 		]).merging(extra))

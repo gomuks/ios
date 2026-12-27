@@ -88,7 +88,6 @@ public struct Receipt: Sendable, Hashable {
 	public let userID: String
 	public let eventID: String
 	public let timestamp: Int
-	public var timelineRowID: TimelineRowID = 0
 
 	init?(_ json: JSONValue, eventID: String) {
 		guard let userID = json["user_id"]?.string else {
