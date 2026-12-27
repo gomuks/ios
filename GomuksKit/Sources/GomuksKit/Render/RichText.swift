@@ -31,6 +31,8 @@ public struct TextStyle: Hashable, Sendable {
 	public var isPill = false
 	/// Identifies which spoiler in the message the text belongs to.
 	public var spoiler: Int?
+	/// The user whose name the text is, if it should be displayed in the color of that user.
+	public var sender: String?
 	public var change: TextChange?
 
 	public init() {}
@@ -123,6 +125,17 @@ public struct RichText: Hashable, Sendable {
 		} else {
 			self.init(plaintext: fallback)
 		}
+	}
+
+	/// Adds the name of the sender to the beginning of the first paragraph, like in `* Alice waves`.
+	public func asEmote(sender: String, name: String) -> RichText {
+		var style = TextStyle()
+		style.sender = sender
+		let prefix = Inline.text("* \(name)", style)
+		guard case .paragraph(let content)? = blocks.first else {
+			return RichText(blocks: [.paragraph([prefix])] + blocks)
+		}
+		return RichText(blocks: [.paragraph([prefix, .text(" ", TextStyle())] + content)] + blocks.dropFirst())
 	}
 }
 

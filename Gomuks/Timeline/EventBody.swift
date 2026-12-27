@@ -45,22 +45,19 @@ struct TextBody: View {
 	@Environment(Session.self) private var session
 
 	var body: some View {
-		let content = RichTextView(
-			text: changes ?? session.richTexts.text(event), roomID: room.roomID,
-			bigEmoji: event.localContent?.bigEmoji ?? false
-		)
+		let text = changes ?? session.richTexts.text(event)
 		switch event.messageType {
 		case "m.emote":
-			HStack(alignment: .firstTextBaseline, spacing: 4) {
-				Text("* \(room.displayName(event.sender))").foregroundStyle(Color.sender(event.sender))
-				content
-			}
-			.italic()
+			content(text.asEmote(sender: event.sender, name: room.displayName(event.sender))).italic()
 		case "m.notice":
-			content.foregroundStyle(.secondary)
+			content(text).foregroundStyle(.secondary)
 		default:
-			content
+			content(text)
 		}
+	}
+
+	private func content(_ text: RichText) -> some View {
+		RichTextView(text: text, roomID: room.roomID, bigEmoji: event.localContent?.bigEmoji ?? false)
 	}
 }
 

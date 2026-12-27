@@ -18,6 +18,18 @@ struct RenderTests {
 		])])
 	}
 
+	@Test func addsSenderToEmotes() {
+		var sender = TextStyle()
+		sender.sender = "@a:example.com"
+		func emote(_ html: String) -> [RichBlock] {
+			RichText(html: html).asEmote(sender: "@a:example.com", name: "Alice").blocks
+		}
+		#expect(emote("waves<hr>") == [
+			.paragraph([.text("* Alice", sender), .text(" ", TextStyle()), .text("waves", TextStyle())]), .rule,
+		])
+		#expect(emote("<hr>") == [.paragraph([.text("* Alice", sender)]), .rule])
+	}
+
 	@Test func parsesBlocks() {
 		let text = RichText(html: """
 			<h2>Title</h2>

@@ -151,6 +151,10 @@ struct InlineText: View {
 		if style.traits.contains(.secondary) {
 			string.foregroundColor = .secondary
 		}
+		if let sender = style.sender {
+			string.foregroundColor = .sender(sender)
+			string.font = options.font
+		}
 		if let color = style.color {
 			string.foregroundColor = Color(rgb: color)
 		}

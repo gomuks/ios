@@ -129,6 +129,8 @@ final class MessageBubbleTests: XCTestCase {
 			addText("Short", from: sender)
 			addText(long, from: sender, ["reactions": ["👍": 2, "🎉": 1], "own_reactions": ["👍": ["$x"]]])
 			add(["msgtype": "m.emote", "body": "waves"], from: sender)
+			add(["msgtype": "m.emote", "body": .string(long)], from: sender)
+			add(["msgtype": "m.emote", "body": "🐈"], from: sender, ["local_content": ["big_emoji": true]])
 			add(["msgtype": "m.notice", "body": "A notice"], from: sender)
 			add([
 				"msgtype": "m.text", "body": "A reply", "m.relates_to": ["m.in_reply_to": ["event_id": "$2"]],
@@ -146,7 +148,7 @@ final class MessageBubbleTests: XCTestCase {
 		addText("Sending", from: Self.ownUserID, ["event_id": "~1", "transaction_id": "a", "send_error": "not sent"])
 		addText("Sent", from: Self.ownUserID, ["transaction_id": "b"])
 		addText(long, from: Self.ownUserID, ["transaction_id": "c", "send_error": "M_FORBIDDEN: not allowed to send"])
-		try await screenshots("text", height: 2100)
+		try await screenshots("text", height: 2500)
 	}
 
 	func testTables() async throws {
