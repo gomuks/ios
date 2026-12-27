@@ -35,7 +35,7 @@ public struct Credentials: Codable, Sendable, Hashable {
 
 /// Authenticated HTTP access to a backend running somewhere else.
 public actor RemoteConnection: BackendConnection {
-	private var credentials: Credentials
+	public private(set) var credentials: Credentials
 	private let onTokenChange: @Sendable (Credentials) -> Void
 	private let session: URLSession
 	private var authentication: Task<Void, any Error>?

@@ -52,14 +52,34 @@ public struct BackendStorage: Sendable {
 		}
 	}
 
-	public func connect(to location: BackendProfile.Location) -> (any BackendConnection)? {
-		switch location {
-		case .remote: credentials.load().map(connect)
+	/// Saves the credentials of a new login. Connections that were created before this can't change them.
+	public func saveLogin(_ credentials: Credentials) {
+		self.credentials.save(credentials, version: UUID().uuidString)
+	}
+
+	/// Allows connections to save new tokens for a login from a version of the app that didn't use `saveLogin`.
+	public func migrateLogin() {
+		if let (credentials, version) = credentials.loadVersioned(), version == nil {
+			saveLogin(credentials)
 		}
 	}
 
-	/// Creates a connection that saves the credentials after authenticating.
-	public func connect(_ credentials: Credentials) -> RemoteConnection {
-		RemoteConnection(credentials: credentials) { self.credentials.save($0) }
+	public func connect(to location: BackendProfile.Location) -> (any BackendConnection)? {
+		switch location {
+		case .remote: connectRemote()
+		}
+	}
+
+	/// The connection may outlive the login, for example if it's authenticating while the backend is removed.
+	/// New tokens are therefore only saved if the login is still the same one.
+	func connectRemote() -> RemoteConnection? {
+		guard let (credentials, version) = credentials.loadVersioned() else {
+			return nil
+		}
+		return RemoteConnection(credentials: credentials) { newCredentials in
+			if let version {
+				self.credentials.update(newCredentials, version: version)
+			}
+		}
 	}
 }

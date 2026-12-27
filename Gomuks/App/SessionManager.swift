@@ -49,6 +49,9 @@ final class SessionManager {
 
 	private func loadBackends() {
 		backends = registry.load()
+		for backend in backends {
+			BackendStorage(backend.id).migrateLogin()
+		}
 		loadUnreadCounts()
 		for backend in backends where backend.connectionMode == .eager {
 			_ = session(for: backend.id)
@@ -200,26 +203,38 @@ final class SessionManager {
 	func add(
 		server: URL, username: String, password: String, connectionMode: BackendProfile.ConnectionMode = .eager
 	) async throws {
-		// The new backend may use the same storage as the previous one.
-		await removal?.value
-		guard !backends.contains(where: {
-			let existing = BackendStorage($0.id).credentials.load()
-			return existing?.server == server && existing?.username == username
-		}) else {
-			throw DuplicateBackendError()
-		}
+		try checkDuplicates(server: server, username: username)
+		let connection = RemoteConnection(
+			credentials: Credentials(server: server, username: username, password: password)
+		)
+		try await connection.authenticate()
+		let credentials = await connection.credentials
+		// The new backend may use the same storage as a removed one. Nothing after this may suspend.
+		await waitForRemovals()
+		try checkDuplicates(server: server, username: username)
 		let id = BackendRegistry.newID(existing: backends)
-		let storage = BackendStorage(id)
-		let credentials = Credentials(server: server, username: username, password: password)
-		try await storage.connect(credentials).authenticate()
-		if storage.credentials.load() == nil {
-			// There's no token to save if the backend doesn't require authentication.
-			storage.credentials.save(credentials)
-		}
+		BackendStorage(id).saveLogin(credentials)
 		add(BackendProfile(id: id, location: .remote(server: server), connectionMode: connectionMode))
 	}
 
-	func add(_ backend: BackendProfile) {
+	private func checkDuplicates(server: URL, username: String) throws {
+		for backend in backends {
+			let existing = BackendStorage(backend.id).credentials.load()
+			if existing?.server == server, existing?.username == username {
+				throw DuplicateBackendError()
+			}
+		}
+	}
+
+	private func waitForRemovals() async {
+		var finished: Task<Void, Never>?
+		while let removal, removal != finished {
+			await removal.value
+			finished = removal
+		}
+	}
+
+	private func add(_ backend: BackendProfile) {
 		backends.append(backend)
 		registry.save(backends)
 		select(backend.id)
@@ -306,7 +321,7 @@ final class SessionManager {
 		for backend in registry.load() where backend.id != .original {
 			BackendStorage(backend.id).delete(keepingDevicePreferences: false)
 		}
-		BackendStorage(.original).credentials.save(credentials)
+		BackendStorage(.original).saveLogin(credentials)
 		registry.save([BackendProfile(id: .original, location: .remote(server: credentials.server))])
 	}
 	#endif

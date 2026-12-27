@@ -61,6 +61,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * All data of a backend must be stored in the locations from `BackendStorage`, and rooms must be identified with
   `RoomReference` outside of a session, as two backends can be in the same room. `BackendID.original` uses the same
   locations as versions that only supported one backend.
+* Save the credentials of new logins with `BackendStorage.saveLogin`. Connections can outlive the backend they were created
+  for, so they may only change credentials that are from the same login. `LoginStorageTests` covers this.
 * `StateStore` and `RoomStore` are in-memory and main actor isolated. Only the room list is cached on disk, unless
   low bandwidth mode is disabled.
 * `Session` holds everything for one backend, including navigation. Sheets are `Panel` values: add a case
