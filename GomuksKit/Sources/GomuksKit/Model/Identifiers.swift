@@ -42,11 +42,28 @@ public struct ContentURI: Hashable, Sendable {
 	public let mediaID: String
 
 	public init?(_ uri: String?) {
-		guard let match = uri?.wholeMatch(of: /mxc:\/\/([a-zA-Z0-9.:\-]+)\/([a-zA-Z0-9_\-]+)/) else {
+		// Messages can have over a thousand images, which would take too long to parse with a regex.
+		let prefix = "mxc://"
+		guard let uri, uri.hasPrefix(prefix) else {
 			return nil
 		}
-		server = String(match.1)
-		mediaID = String(match.2)
+		let parts = uri.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
+		guard parts.count == 2,
+			Self.isValid(parts[0], punctuation: ".:-"), Self.isValid(parts[1], punctuation: "_-") else {
+			return nil
+		}
+		server = String(parts[0])
+		mediaID = String(parts[1])
+	}
+
+	private static func isValid(_ part: Substring, punctuation: StaticString) -> Bool {
+		!part.isEmpty && part.utf8.allSatisfy { byte in
+			switch byte {
+			case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+				UInt8(ascii: "0")...UInt8(ascii: "9"): true
+			default: punctuation.withUTF8Buffer { $0.contains(byte) }
+			}
+		}
 	}
 
 	/// Parses the backend-relative media paths used in sanitized HTML.
