@@ -133,7 +133,10 @@ struct RoomView: View {
 				Button {
 					session.panel = .room(room.roomID)
 				} label: {
-					RoomHeader(room: room).padding(.leading, 6).modifier(HeaderPill())
+					RoomHeader(room: room)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.padding(.leading, 6)
+						.modifier(HeaderPill())
 				}
 				.buttonStyle(.plain)
 				.accessibilityHint("Opens room info")
@@ -200,19 +203,21 @@ private struct RoomHeader: View {
 }
 
 /// Navigation bars ignore the available space and use the ideal width of the title after cancelling a back swipe.
+///
+/// Content that doesn't fit gets the entire width. Truncated text is as wide as the characters that fit, so using its size
+/// would make the edges jump back and forth while the available space is changing.
 private struct WidthLimit: Layout {
 	let width: Double
 
 	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-		subviews.first?.sizeThatFits(limited(proposal)) ?? .zero
+		guard let content = subviews.first else { return .zero }
+		let ideal = content.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height))
+		return CGSize(width: min(ideal.width, proposal.width ?? width, width), height: ideal.height)
 	}
 
 	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-		subviews.first?.place(at: bounds.origin, proposal: limited(ProposedViewSize(bounds.size)))
-	}
-
-	private func limited(_ proposal: ProposedViewSize) -> ProposedViewSize {
-		ProposedViewSize(width: min(proposal.width ?? width, width), height: proposal.height)
+		let size = ProposedViewSize(width: min(bounds.width, width), height: bounds.height)
+		subviews.first?.place(at: bounds.origin, proposal: size)
 	}
 }
 
