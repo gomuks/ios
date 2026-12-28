@@ -1,10 +1,19 @@
 # gomuks iOS
-A native iOS and iPadOS frontend for [gomuks](https://github.com/gomuks/gomuks). It's a remote frontend like
-gomuks web, which means you need a gomuks backend running somewhere that the device can reach. Multiple backends can be used
-at the same time.
+A native iOS and iPadOS frontend for [gomuks](https://github.com/gomuks/gomuks).
+
+Testflight: <https://testflight.apple.com/join/4KKmGSqm>
+
+Requires iOS 26 or higher. Currently only supports remote backends, so you need
+to have a backend running somewhere already. Connecting to multiple backends at
+once is also supported. Embedded backends will be added in the future.
 
 ## AI warning
-Unlike the backend and web frontend, this is a write-only project. The code should not be read by humans.
+Unlike the backend and web frontend, this is a write-only project.
+The code should not be read by humans.
+
+Everything below this line is also AI-generated.
+
+---
 
 ## Requirements
 * A gomuks backend that has already been logged into Matrix and verified using another frontend.
