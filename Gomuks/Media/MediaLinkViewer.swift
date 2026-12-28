@@ -12,7 +12,7 @@ struct MediaLinkViewer: View {
 
 	static func present(_ uri: ContentURI, session: Session) {
 		UIApplication.shared.presentFullScreen { dismiss in
-			MediaLinkViewer(uri: uri, dismiss: dismiss).environment(session)
+			MediaLinkViewer(uri: uri, dismiss: dismiss).modifier(Themed()).environment(session)
 		}
 	}
 

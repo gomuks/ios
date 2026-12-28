@@ -95,6 +95,7 @@ struct PreferenceList: View {
 		}
 		.navigationTitle(level.isLocal ? "Device preferences" : "Account preferences")
 		.navigationSubtitle(room?.meta.displayName ?? "")
+		.modifier(Themed(roomID: room?.roomID))
 	}
 }
 
@@ -126,6 +127,13 @@ private struct PreferenceRow: View {
 				Spacer()
 				filterMenu
 			}
+		case .themeColors:
+			NavigationLink {
+				ThemeColorEditor(preference: preference, level: level, roomID: roomID)
+			} label: {
+				title
+			}
+			.accessibilityIdentifier(preference.rawValue)
 		}
 		if value != nil {
 			Button("Use inherited value", systemImage: "arrow.uturn.backward") { set(nil) }

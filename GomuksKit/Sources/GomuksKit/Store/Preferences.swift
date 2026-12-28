@@ -14,10 +14,12 @@ public enum PreferenceKind: Sendable, Hashable {
 	case choice([String])
 	/// A list of the general room filters that are hidden.
 	case hiddenFilters
+	/// An object that can be parsed as `ThemeColors`.
+	case themeColors
 }
 
-/// Preferences shared with gomuks web, using the same keys and defaults. Web doesn't support `messageBubbles`
-/// and `hiddenPseudoSpaces`.
+/// Preferences shared with gomuks web, using the same keys and defaults. Web doesn't support `messageBubbles`,
+/// `hiddenPseudoSpaces` and the theme.
 /// Preferences that only make sense in a browser are intentionally not listed.
 public enum Preference: String, CaseIterable, Sendable, Identifiable {
 	case sendReadReceipts = "send_read_receipts"
@@ -37,6 +39,8 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 	case showProfileChanges = "show_profile_changes"
 	case renderURLPreviews = "render_url_previews"
 	case messageBubbles = "message_bubbles"
+	case themeAccent = "ios_theme_accent"
+	case themeBackground = "ios_theme_background"
 	case smallReplies = "small_replies"
 	case smallThreads = "small_threads"
 	case showDateSeparators = "show_date_separators"
@@ -73,6 +77,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .gifProvider: .choice(GIFProvider.allCases.map(\.rawValue))
 		case .roomListStyle: .choice(["compact", "default", "spacious"])
 		case .hiddenPseudoSpaces: .hiddenFilters
+		case .themeAccent, .themeBackground: .themeColors
 		default: .toggle
 		}
 	}
@@ -90,6 +95,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .gifProvider: "klipy"
 		case .roomListStyle: "default"
 		case .hiddenPseudoSpaces: []
+		case .themeAccent, .themeBackground: [:]
 		default: true
 		}
 	}
@@ -99,6 +105,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .toggle: value.bool != nil
 		case .choice(let options): value.string.map(options.contains) ?? false
 		case .hiddenFilters: value.array?.allSatisfy { $0.string != nil } ?? false
+		case .themeColors: value.object != nil
 		}
 	}
 
@@ -121,6 +128,8 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .showProfileChanges: "Show profile change events"
 		case .renderURLPreviews: "Render URL previews"
 		case .messageBubbles: "Message bubbles"
+		case .themeAccent: "Accent color"
+		case .themeBackground: "Timeline background"
 		case .smallReplies: "Compact reply style"
 		case .smallThreads: "Compact thread messages"
 		case .showDateSeparators: "Show date separators"
@@ -158,6 +167,8 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .showProfileChanges: "Whether profile changes should be visible in the timeline."
 		case .renderURLPreviews: "Whether to show URL previews in the timeline."
 		case .messageBubbles: "Whether to show messages in bubbles, with your own messages on the opposite side."
+		case .themeAccent: "The color of buttons, links, unread counters and your own message bubbles."
+		case .themeBackground: "The color behind messages."
 		case .smallReplies: "Whether to show replies as a single line above the message."
 		case .smallThreads: "Whether thread messages should only take a single line in the main timeline."
 		case .showDateSeparators: "Whether messages on different days should have a date separator between them."
@@ -301,6 +312,10 @@ public final class PreferenceStore {
 
 	public func string(_ preference: Preference, roomID: String? = nil) -> String {
 		resolved(preference, roomID: roomID).string ?? ""
+	}
+
+	public func colors(_ preference: Preference, roomID: String? = nil) -> ThemeColors {
+		ThemeColors(resolved(preference, roomID: roomID))
 	}
 
 	public func isHidden(_ filter: RoomFilter) -> Bool {

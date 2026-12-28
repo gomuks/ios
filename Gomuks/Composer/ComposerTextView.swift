@@ -48,6 +48,7 @@ struct ComposerTextView: UIViewRepresentable {
 	func updateUIView(_ view: PastingTextView, context: Context) {
 		context.coordinator.parent = self
 		anchors.textView = view
+		view.tintColor = UIColor(context.environment.theme.accent)
 		view.actions = actions
 		let returnKeyType: UIReturnKeyType = sendsOnReturn ? .send : .default
 		if view.returnKeyType != returnKeyType {

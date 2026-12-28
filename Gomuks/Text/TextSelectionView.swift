@@ -57,6 +57,7 @@ private struct SelectableText: UIViewRepresentable {
 
 	func updateUIView(_ view: UITextView, context: Context) {
 		context.coordinator.onReveal = onReveal
+		view.tintColor = UIColor(context.environment.theme.accent)
 		// Replacing the text clears the selection.
 		if context.coordinator.content != content {
 			context.coordinator.content = content

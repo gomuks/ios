@@ -13,6 +13,7 @@ struct GomuksApp: App {
 			Group {
 				if let session = sessions.current {
 					MainView(session: session)
+						.modifier(Themed())
 						.environment(session)
 						.environment(session.client)
 						// Views that are being closed after switching backends must keep the environment they had.
@@ -21,6 +22,7 @@ struct GomuksApp: App {
 					LoginView()
 				}
 			}
+			.background(WindowTint(colors: sessions.current?.preferences.colors(.themeAccent) ?? ThemeColors()))
 			.environment(sessions)
 			.onOpenURL { sessions.current?.open($0) }
 		}

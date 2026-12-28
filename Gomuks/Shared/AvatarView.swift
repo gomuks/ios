@@ -25,12 +25,20 @@ struct AvatarView: View, Hashable {
 	var fallback: some View {
 		Circle()
 			.fill(Color.sender(id).opacity(0.2))
-			.background(Color(.systemBackground), in: .circle)
+			.background { AvatarBackground() }
 			.overlay {
 				Text(MatrixID.fallbackCharacter(name: name, id: id))
 					.font(.system(size: size * 0.5, weight: .semibold))
 					.foregroundStyle(Color.sender(id))
 			}
+	}
+}
+
+private struct AvatarBackground: View {
+	@Environment(\.theme) private var theme
+
+	var body: some View {
+		Circle().fill(theme.background ?? Color(.systemBackground))
 	}
 }
 

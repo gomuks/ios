@@ -51,6 +51,7 @@ struct MainView: View {
 				detail
 					.toolbar { roomButtons }
 			}
+			.modifier(Themed(roomID: session.selectedRoomID))
 		}
 		.navigationSplitViewStyle(.balanced)
 		.onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }

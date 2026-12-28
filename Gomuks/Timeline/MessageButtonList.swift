@@ -7,6 +7,7 @@ struct MessageButtonList: View {
 
 	@Environment(Session.self) private var session
 	@Environment(\.openURL) private var openURL
+	@Environment(\.theme) private var theme
 
 	var body: some View {
 		let rows = MessageButton.rows(in: event, ownUserID: session.client.userID)
@@ -29,7 +30,8 @@ struct MessageButtonList: View {
 	}
 
 	private func button(_ button: MessageButton, fillsWidth: Bool) -> some View {
-		Button { press(button) } label: {
+		let color = button.style.color(accent: theme.accent)
+		return Button { press(button) } label: {
 			HStack(spacing: 6) {
 				icon(button)
 				if !button.label.isEmpty {
@@ -41,9 +43,9 @@ struct MessageButtonList: View {
 			.frame(maxWidth: fillsWidth ? .infinity : 280)
 			.frame(height: 38)
 			.fixedSize(horizontal: !fillsWidth, vertical: false)
-			.foregroundStyle(button.style.color ?? .primary)
+			.foregroundStyle(color ?? .primary)
 			.background(
-				button.style.color.map { AnyShapeStyle($0.opacity(0.18)) } ?? AnyShapeStyle(.fill.tertiary),
+				color.map { AnyShapeStyle($0.opacity(0.18)) } ?? AnyShapeStyle(.fill.tertiary),
 				in: .rect(cornerRadius: 10)
 			)
 			.contentShape(.rect(cornerRadius: 10))
@@ -90,10 +92,10 @@ struct MessageButtonList: View {
 }
 
 extension MessageButton.Style {
-	fileprivate var color: Color? {
+	fileprivate func color(accent: Color) -> Color? {
 		switch self {
 		case .neutral: nil
-		case .primary: .accentColor
+		case .primary: accent
 		case .secondary: .gray
 		case .success: .green
 		case .warning: .orange

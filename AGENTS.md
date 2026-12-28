@@ -88,6 +88,10 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * The bubble layout (`messageBubbles`, which web doesn't have) is another arrangement of the same parts in `EventRow`. It's
   only used in timelines, not in lists like pinned messages. Content that has its own background should use `MessageCard`, so
   that it isn't drawn twice inside a bubble. `MessageBubbleTests` renders all message types without a backend.
+* `ios_theme_accent` and `ios_theme_background` contain a `light` and `dark` color, where a missing one means the default color.
+  `Themed` applies them: the open room and its sheets use the colors of the room, everything else the global ones. Use the
+  tint or `theme.accent` instead of `Color.accentColor`, which is always green, and `theme.onAccent` for content on top of it.
+  Views that don't inherit the environment, like timeline rows and pushed views, need their own `Themed`.
 * Message HTML comes from the backend's `sanitized_html`, and is parsed into `RichText` and rendered natively. Don't
   use web views.
 * Macs run the iPad app ("Designed for iPad"), there's no Catalyst or native target. `Platform.isMac` enables interactions

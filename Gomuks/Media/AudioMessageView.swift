@@ -4,6 +4,7 @@ import SwiftUI
 struct AudioMessageView: View {
 	let media: MediaContent
 	@Environment(Session.self) private var session
+	@Environment(\.theme) private var theme
 
 	private var audio: AudioController { session.audio }
 	private var isCurrent: Bool { media.uri != nil && audio.current == media.uri }
@@ -43,7 +44,7 @@ struct AudioMessageView: View {
 			Image(systemName: isCurrent && audio.isPlaying ? "pause.fill" : "play.fill")
 				.contentTransition(.symbolEffect(.replace))
 				.font(.title3)
-				.foregroundStyle(.white)
+				.foregroundStyle(theme.onAccent)
 				.frame(width: 44, height: 44)
 				.background(.tint, in: .circle)
 		}

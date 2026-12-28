@@ -7,6 +7,7 @@ struct ComposerView: View {
 	@Bindable var context: RoomContext
 
 	@Environment(Session.self) private var session
+	@Environment(\.theme) private var theme
 	@State private var isFocused = false
 	@State private var pickedPhoto: PhotosPickerItem?
 	@State private var isPickingPhoto = false
@@ -178,7 +179,7 @@ struct ComposerView: View {
 				Button(action: send) {
 					Image(systemName: context.editing == nil ? "arrow.up" : "checkmark")
 						.font(.body.bold())
-						.foregroundStyle(.white)
+						.foregroundStyle(canSend ? theme.onAccent : .white)
 						.frame(width: 34, height: 34)
 						.background(canSend ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary), in: .circle)
 				}
@@ -704,6 +705,7 @@ extension Attachment {
 private struct TombstoneBar: View {
 	let room: RoomStore
 	@Environment(Session.self) private var session
+	@Environment(\.theme) private var theme
 
 	private var fallbackText: String {
 		room.meta.replacementRoomID == nil ? "This room has been shut down" : "This room has been replaced"
@@ -718,6 +720,7 @@ private struct TombstoneBar: View {
 					let via = room.stateEvent("m.room.tombstone").map { [MatrixID.serverName($0.sender)] } ?? []
 					session.open(replacement, via: via, from: room.roomID)
 				}
+				.foregroundStyle(theme.onAccent)
 				.buttonStyle(.glassProminent)
 			}
 		}

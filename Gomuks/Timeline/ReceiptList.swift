@@ -8,6 +8,7 @@ struct ReceiptList: View {
 	@Environment(Client.self) private var client
 	@State private var isExpanded = false
 	@ScaledMetric(relativeTo: .body) private var avatarSize = 16.0
+	@Environment(\.theme) private var theme
 
 	private static let maxAvatars = 5
 
@@ -20,7 +21,7 @@ struct ReceiptList: View {
 				HStack(spacing: -4) {
 					ForEach(receipts.suffix(Self.maxAvatars), id: \.userID) { receipt in
 						AvatarView(userID: receipt.userID, profile: room.member(receipt.userID), size: avatarSize)
-							.overlay { Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1) }
+							.overlay { Circle().stroke(theme.background ?? Color(uiColor: .systemBackground), lineWidth: 1) }
 					}
 					if receipts.count > Self.maxAvatars {
 						Text("+\(receipts.count - Self.maxAvatars)")

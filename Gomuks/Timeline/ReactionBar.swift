@@ -102,11 +102,16 @@ final class ReactionBarOverlay {
 	private var touchStart: CGPoint?
 	private var isHidden = false
 
-	init(_ model: ReactionBar.Model, session: Session, in window: UIWindow) {
+	init(_ model: ReactionBar.Model, session: Session, roomID: String, in window: UIWindow) {
 		self.model = model
 		self.window = window
 		host = UIHostingController(
-			rootView: AnyView(ReactionBar(model: model).environment(session).environment(session.client))
+			rootView: AnyView(
+				ReactionBar(model: model)
+					.modifier(Themed(roomID: roomID))
+					.environment(session)
+					.environment(session.client)
+			)
 		)
 		host.safeAreaRegions = []
 		host.view.backgroundColor = .clear

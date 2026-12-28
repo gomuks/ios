@@ -67,11 +67,20 @@ final class MessageBubbleTests: XCTestCase {
 	}
 
 	private func show(_ context: RoomContext, width: Double = 402, height: Double, style: UIUserInterfaceStyle = .light) {
+		show(
+			Timeline(context: context)
+				.background { TimelineBackground() }
+				.modifier(Themed(roomID: roomID, isTimeline: true)),
+			width: width, height: height, style: style
+		)
+	}
+
+	private func show(_ view: some View, width: Double = 402, height: Double, style: UIUserInterfaceStyle = .light) {
 		window?.isHidden = true
 		window = UIWindow(windowScene: UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first!)
 		window.frame = CGRect(x: 0, y: 0, width: width, height: height)
 		window.overrideUserInterfaceStyle = style
-		window.rootViewController = UIHostingController(rootView: Timeline(context: context).environment(session))
+		window.rootViewController = UIHostingController(rootView: view.environment(session))
 		window.isHidden = false
 	}
 
@@ -247,6 +256,47 @@ final class MessageBubbleTests: XCTestCase {
 		try await session.client.setPreference(.messageBubbles, nil, at: .roomDevice, roomID: roomID)
 		let restored = try await textFrame()
 		XCTAssertEqual(restored, flat)
+	}
+
+	func testTheme() async throws {
+		let html = "Some text with <a href=\"https://example.com\">a link</a>"
+		for sender in [Self.otherUserID, Self.ownUserID] {
+			addHTML(html, from: sender)
+			addText("Reactions", from: sender, ["reactions": ["👍": 2, "🎉": 1], "own_reactions": ["👍": ["$x"]]])
+			add([
+				"msgtype": "m.audio", "body": "voice.ogg", "url": "mxc://example.com/a", "info": ["duration": 12000],
+				"org.matrix.msc3245.voice": [:],
+			], from: sender)
+			add(["msgtype": "m.text", "body": "Buttons", "com.beeper.msc4604.buttons": [
+				["id": "a", "label": "Yes", "style": "primary", "action": ["type": "copy", "text": "a"]],
+			]], from: sender)
+		}
+		let accent = try XCTUnwrap(ThemePreset.accents.first { $0.name == "Yellow" })
+		let background = try XCTUnwrap(ThemePreset.backgrounds.first { $0.name == "Cool" })
+		try await session.client.setPreference(.themeAccent, ["light": "#ff0000", "dark": "#ff0000"], at: .device)
+		try await session.client.setPreference(.themeAccent, accent.colors.json, at: .roomDevice, roomID: roomID)
+		try await session.client.setPreference(.themeBackground, background.colors.json, at: .roomDevice, roomID: roomID)
+		try await screenshots("theme", height: 900)
+	}
+
+	func testThemeEditor() async throws {
+		let blue = try XCTUnwrap(ThemePreset.accents.first { $0.name == "Blue" })
+		try await session.client.setPreference(.messageBubbles, true, at: .device)
+		try await session.client.setPreference(.themeAccent, blue.colors.json, at: .device)
+		for preference in [Preference.themeAccent, .themeBackground] {
+			for style in [UIUserInterfaceStyle.light, .dark] {
+				show(NavigationStack {
+					ThemeColorEditor(preference: preference, level: .device, roomID: nil)
+				}, height: 1000, style: style)
+				try await screenshot("editor-\(preference.rawValue)-\(style == .dark ? "dark" : "light")")
+			}
+		}
+		try await session.client.setPreference(.themeAccent, ["light": "#ffff00", "dark": "#000040"], at: .device)
+		show(NavigationStack {
+			ThemeColorEditor(preference: .themeAccent, level: .device, roomID: nil)
+		}, width: 375, height: 1500)
+		window.traitOverrides.preferredContentSizeCategory = .accessibilityLarge
+		try await screenshot("editor-large")
 	}
 
 	private struct Timeline: View {

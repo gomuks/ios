@@ -25,6 +25,18 @@ enum Panel: Hashable, Identifiable {
 	case accountDataContent(roomID: String?, type: String)
 
 	var id: Self { self }
+
+	var roomID: String? {
+		switch self {
+		case .settings, .createRoom, .roomPreview: nil
+		case .room(let roomID), .members(let roomID), .pinnedMessages(let roomID), .search(let roomID),
+			.thread(let roomID, _), .source(let roomID, _), .editHistory(let roomID, _), .reactions(let roomID, _),
+			.roomState(let roomID), .stateEvent(let roomID, _, _):
+			roomID
+		case .notifications(let roomID), .user(_, let roomID), .accountData(let roomID), .accountDataContent(let roomID, _):
+			roomID
+		}
+	}
 }
 
 /// Everything that belongs to one backend that has been opened, including the navigation state.

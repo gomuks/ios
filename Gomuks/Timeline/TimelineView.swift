@@ -37,6 +37,9 @@ struct TimelineView: UIViewRepresentable {
 		coordinator.onContinue = onContinue
 		coordinator.isPaused = isPaused
 		coordinator.showsReceipts = showsReceipts
+		let theme = context.environment.theme
+		view.tintColor = UIColor(theme.accent)
+		coordinator.background = theme.background.map { UIColor($0) } ?? .systemBackground
 		coordinator.update(insets: insets, animated: context.transaction.animation != nil)
 		let hasSwitched = coordinator.update(
 			items: items, isLoading: isLoading, isLive: isLive, usesBubbles: usesBubbles
@@ -97,6 +100,7 @@ struct TimelineView: UIViewRepresentable {
 		var onContinue: () -> Void = {}
 		var isPaused = false
 		var showsReceipts = true
+		var background = UIColor.systemBackground
 		private var usesBubbles = false
 
 		private static let flipped = CGAffineTransform(scaleX: 1, y: -1)
@@ -205,6 +209,7 @@ struct TimelineView: UIViewRepresentable {
 							Button("Reply") { [context] in context.reply(to: item.event) }
 						}
 					}
+					.modifier(Themed(roomID: context.room.roomID, isTimeline: true))
 					.environment(session)
 					.environment(session.client)
 					.scaleEffect(y: -1)
@@ -579,7 +584,7 @@ struct TimelineView: UIViewRepresentable {
 			let model = menu.reactionBar { [weak collectionView] in
 				collectionView?.contextMenuInteraction?.dismissMenu()
 			}
-			let bar = ReactionBarOverlay(model, session: session, in: window)
+			let bar = ReactionBarOverlay(model, session: session, roomID: context.room.roomID, in: window)
 			reactionBar?.hide()
 			reactionBar = bar
 			Task { await bar.show(at: barEdge, ofPreview: snapshot.previewBounds.size, from: container) }
@@ -642,7 +647,7 @@ struct TimelineView: UIViewRepresentable {
 			menuSnapshots[item.id] = snapshot
 			let frame = container.convert(snapshot.rect, from: cell)
 			let content = UIImageView(image: snapshot.image)
-			content.backgroundColor = .systemBackground.resolvedColor(with: container.traitCollection)
+			content.backgroundColor = background.resolvedColor(with: container.traitCollection)
 			menuPreviews.add(content)
 			// Only subviews of the preview can be hidden while it's being animated.
 			let bounds = snapshot.previewBounds

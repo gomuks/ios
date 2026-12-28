@@ -11,6 +11,7 @@ struct EventRow: View {
 	var changes: RichText?
 
 	@Environment(Session.self) private var session
+	@Environment(\.theme) private var theme
 
 	private var event: Event { item.event }
 	private var room: RoomStore { context.room }
@@ -87,7 +88,7 @@ struct EventRow: View {
 
 	private var highlight: Color {
 		if context.highlightedEvent == event.eventID {
-			.accentColor.opacity(0.25)
+			theme.accent.opacity(0.25)
 		} else if event.unreadType.contains(.highlight) {
 			.yellow.opacity(0.15)
 		} else if event.isSoftFailed {

@@ -75,6 +75,7 @@ struct RoomRow: View {
 private struct RoomBadge: View {
 	let room: RoomListEntry
 	let isPinned: Bool
+	@Environment(\.theme) private var theme
 
 	private var count: Int {
 		[room.unreadHighlights, room.unreadNotifications, room.unreadMessages].first { $0 > 0 } ?? 0
@@ -84,7 +85,7 @@ private struct RoomBadge: View {
 		if room.unreadHighlights > 0 {
 			.red
 		} else if room.unreadNotifications > 0 || room.markedUnread {
-			.accentColor
+			theme.accent
 		} else {
 			.gray
 		}
@@ -109,7 +110,7 @@ private struct RoomBadge: View {
 	private func label(_ text: Text) -> some View {
 		text
 			.font(.caption.bold().monospacedDigit())
-			.foregroundStyle(.white)
+			.foregroundStyle(color == theme.accent ? theme.onAccent : .white)
 			.padding(.horizontal, 7)
 			.padding(.vertical, 2)
 			.background(color, in: .capsule)
@@ -122,6 +123,7 @@ struct RoomActions: ViewModifier {
 	/// Confirmation dialogs are too slow to attach to every row.
 	let onLeave: () -> Void
 	@Environment(Session.self) private var session
+	@Environment(\.theme) private var theme
 
 	private var client: Client { session.client }
 
@@ -130,7 +132,7 @@ struct RoomActions: ViewModifier {
 		content
 			.swipeActions(edge: .leading) {
 				if let room {
-					readButton(room).tint(.accentColor)
+					readButton(room).tint(theme.accent)
 				}
 			}
 			.swipeActions(edge: .trailing, allowsFullSwipe: false) {

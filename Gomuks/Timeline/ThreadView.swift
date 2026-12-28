@@ -43,6 +43,8 @@ struct ThreadView: View {
 			.onChange(of: Set(events.map(\.eventID)), initial: true) { _, loaded in context.threadEvents = loaded }
 		}
 		.safeAreaInset(edge: .bottom, spacing: 0) { ComposerView(context: context) }
+		.background { TimelineBackground() }
+		.modifier(Themed(roomID: room.roomID, isTimeline: true))
 		.navigationTitle("Thread")
 		.toolbar {
 			ToolbarItem(placement: .principal) {

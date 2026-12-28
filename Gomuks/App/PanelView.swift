@@ -9,11 +9,14 @@ struct PanelView: View {
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
-		if root == .createRoom {
-			CreateRoomView()
-		} else {
-			navigation
+		Group {
+			if root == .createRoom {
+				CreateRoomView()
+			} else {
+				navigation
+			}
 		}
+		.modifier(Themed(roomID: root.roomID))
 	}
 
 	private var navigation: some View {
@@ -39,6 +42,7 @@ struct PanelView: View {
 					Button(role: .close) { dismiss() }
 				}
 			}
+			.modifier(Themed(roomID: panel.roomID))
 	}
 
 	@ViewBuilder

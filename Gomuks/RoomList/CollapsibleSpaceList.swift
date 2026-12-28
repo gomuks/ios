@@ -88,6 +88,7 @@ private struct CollapsibleRow<Icon: View, Accessory: View>: View {
 	let accessory: Accessory
 	@Environment(Session.self) private var session
 	@Environment(\.dynamicTypeSize) private var dynamicTypeSize
+	@Environment(\.theme) private var theme
 
 	init(
 		filter: RoomFilter, isCollapsed: Bool, indentation: Double = 0,
@@ -105,7 +106,7 @@ private struct CollapsibleRow<Icon: View, Accessory: View>: View {
 		return if counts.highlights > 0 {
 			(counts.highlights, .red)
 		} else if counts.notifications > 0 {
-			(counts.notifications, .accentColor)
+			(counts.notifications, theme.accent)
 		} else if counts.messages > 0 {
 			(counts.messages, .gray)
 		} else {
@@ -179,7 +180,7 @@ private struct CollapsibleRow<Icon: View, Accessory: View>: View {
 	private func iconBadge(_ count: Int, color: Color) -> some View {
 		Text(count > 99 ? "99+" : "\(count)")
 			.font(.caption2.bold().monospacedDigit())
-			.foregroundStyle(.white)
+			.foregroundStyle(color == theme.accent ? theme.onAccent : .white)
 			.padding(.horizontal, 5)
 			.padding(.vertical, 1)
 			.background(color, in: .capsule)

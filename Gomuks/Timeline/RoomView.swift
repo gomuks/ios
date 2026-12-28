@@ -17,6 +17,8 @@ struct RoomView: View {
 				ComposerView(context: context)
 					.overlay(alignment: .topTrailing) { scrollToBottomButton }
 			}
+			.background { TimelineBackground() }
+			.modifier(Themed(roomID: room.roomID, isTimeline: true))
 			.onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar { toolbar }
@@ -234,10 +236,11 @@ struct HeaderPill: ViewModifier {
 /// Softens messages that are scrolled behind the status bar and the glass of the navigation bar.
 struct HeaderFade: View {
 	let height: Double
+	@Environment(\.theme) private var theme
 
 	var body: some View {
 		Rectangle()
-			.fill(.background)
+			.fill(theme.background.map(AnyShapeStyle.init) ?? AnyShapeStyle(.background))
 			.mask {
 				LinearGradient(
 					stops: [

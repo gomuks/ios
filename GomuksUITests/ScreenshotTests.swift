@@ -1150,6 +1150,63 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("bubbles-restored")
 	}
 
+	func testTheme() throws {
+		if UIDevice.current.userInterfaceIdiom == .pad {
+			XCUIDevice.shared.orientation = .landscapeLeft
+		}
+		defer { XCUIDevice.shared.orientation = .portrait }
+		let room = app.staticTexts[try XCTUnwrap(environment["GOMUKS_ROOM_NAME"])].firstMatch
+		try openRoom()
+		setTheme(accent: "Purple", background: "Warm")
+		screenshot("theme-info")
+		app.buttons["Close"].firstMatch.tap()
+		sleep(2)
+		screenshot("theme-room")
+		app.textViews["composer"].tap()
+		app.textViews["composer"].typeText("Draft")
+		sleep(1)
+		screenshot("theme-composer")
+		app.textViews["composer"].typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5))
+		app.collectionViews["timeline"].otherElements["event"].firstMatch.press(forDuration: 1)
+		XCTAssertTrue(app.buttons["More reactions"].waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("theme-menu")
+
+		app.terminate()
+		app.launch()
+		XCTAssertTrue(room.waitForExistence(timeout: 30))
+		sleep(2)
+		screenshot("theme-room-list")
+		try openRoom()
+		sleep(2)
+		screenshot("theme-restored")
+		setTheme(accent: nil, background: nil)
+	}
+
+	/// Changes the theme of the open room on this device, or removes it if the names are nil.
+	private func setTheme(accent: String?, background: String?) {
+		app.buttons["room-header"].tap()
+		let preferences = app.buttons["On this device"]
+		XCTAssertTrue(app.navigationBars["Room info"].waitForExistence(timeout: 10))
+		scroll(to: preferences)
+		preferences.tap()
+		for (name, preset) in [("ios_theme_accent", accent), ("ios_theme_background", background)] {
+			let row = app.buttons[name]
+			scroll(to: row)
+			row.tap()
+			let button = app.buttons[preset ?? "Use inherited value"]
+			XCTAssertTrue(app.staticTexts["Presets"].waitForExistence(timeout: 5))
+			scroll(to: button)
+			button.tap()
+			sleep(1)
+			screenshot("theme-\(name)")
+			app.navigationBars.buttons.element(boundBy: 0).tap()
+			sleep(1)
+		}
+		app.navigationBars["Device preferences"].buttons.element(boundBy: 0).tap()
+		sleep(1)
+	}
+
 	func testSearch() throws {
 		try openRoom()
 		app.buttons["room-header"].firstMatch.tap()
