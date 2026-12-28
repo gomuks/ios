@@ -261,7 +261,10 @@ public final class PreferenceStore {
 	}
 
 	public func value(_ preference: Preference, at level: PreferenceLevel, roomID: String? = nil) -> JSONValue? {
-		content(at: level, roomID: roomID)[preference.rawValue].flatMap { preference.isValid($0) ? $0 : nil }
+		guard let value = content(at: level, roomID: roomID)[preference.rawValue], preference.isValid(value) else {
+			return nil
+		}
+		return value
 	}
 
 	public func resolved(_ preference: Preference, roomID: String? = nil) -> JSONValue {
