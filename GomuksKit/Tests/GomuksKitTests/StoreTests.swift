@@ -498,6 +498,36 @@ struct StoreTests {
 		#expect(reloaded.value(.sendReadReceipts, at: .roomDevice, roomID: "!a")?.bool == true)
 	}
 
+	@Test func inheritsPreferencesFromLowerLevelsOnly() {
+		preferences.setLocal(.hiddenPseudoSpaces, ["home"], roomID: nil)
+		#expect(preferences.inherited(.hiddenPseudoSpaces, at: .account) == [])
+		preferences.setAccount(["hidden_pseudo_spaces": ["unreads"]])
+		#expect(preferences.inherited(.hiddenPseudoSpaces, at: .device) == ["unreads"])
+		#expect(preferences.resolved(.hiddenPseudoSpaces) == ["home"])
+	}
+
+	@Test func hidesPseudoSpaces() {
+		#expect(preferences.visibleFilters == RoomFilter.general)
+		#expect(store.visibleFilter(for: nil) == .all)
+		preferences.setAccount(["hidden_pseudo_spaces": ["home", "space_orphans", "unknown"]])
+		#expect(preferences.visibleFilters == [.unread, .directChats])
+		#expect(store.visibleFilter(for: .all) == .unread)
+		#expect(store.visibleFilter(for: .directChats) == .directChats)
+		#expect(store.visibleFilter(for: .space("!s")) == .space("!s"))
+
+		preferences.setLocal(.hiddenPseudoSpaces, [], roomID: nil)
+		#expect(preferences.visibleFilters == RoomFilter.general)
+
+		preferences.setLocal(.hiddenPseudoSpaces, ["home", "direct_chats", "unreads", "space_orphans"], roomID: nil)
+		#expect(preferences.visibleFilters.isEmpty)
+		#expect(store.visibleFilter(for: .all) == .all)
+		sync(["top_level_spaces": ["!s"]])
+		#expect(store.visibleFilter(for: .all) == .space("!s"))
+
+		preferences.setLocal(.hiddenPseudoSpaces, "home", roomID: nil)
+		#expect(preferences.visibleFilters == [.unread, .directChats])
+	}
+
 	@Test func sendsWithEnterByDefaultOnMac() {
 		#expect(Preference.ctrlEnterSend.defaultValue(onMac: true) == false)
 		#expect(Preference.ctrlEnterSend.defaultValue(onMac: false) == true)

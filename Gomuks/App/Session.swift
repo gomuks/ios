@@ -37,7 +37,9 @@ final class Session {
 	let richTexts = RichTextCache()
 	let inlineImages: InlineImageCache
 
+	/// The last selected filter, which may have been hidden afterwards. Use `visibleFilter` for what should be shown.
 	var filter: RoomFilter? = .all
+	var visibleFilter: RoomFilter { store.visibleFilter(for: filter) }
 	var selectedRoomID: String? {
 		didSet {
 			client.store.activeRoomID = selectedRoomID

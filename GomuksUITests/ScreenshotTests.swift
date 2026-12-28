@@ -1052,6 +1052,50 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("removed-backend")
 	}
 
+	func testHiddenPseudoSpaces() {
+		if UIDevice.current.userInterfaceIdiom == .pad {
+			XCUIDevice.shared.orientation = .landscapeLeft
+		}
+		defer { XCUIDevice.shared.orientation = .portrait }
+		XCTAssertTrue(app.navigationBars["All Rooms"].waitForExistence(timeout: 30))
+		findSettings().tap()
+		app.staticTexts["Device preferences"].tap()
+		let menu = app.buttons["hidden_pseudo_spaces"].firstMatch
+		let reset = app.buttons["Use inherited value"].firstMatch
+		scroll(to: menu)
+		menu.tap()
+		XCTAssertTrue(app.buttons["All Rooms"].firstMatch.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("pseudo-spaces-menu")
+		app.buttons["All Rooms"].firstMatch.tap()
+		sleep(1)
+		menu.tap()
+		app.buttons["Other Rooms"].firstMatch.tap()
+		sleep(1)
+		screenshot("pseudo-spaces-preference")
+		app.navigationBars["Device preferences"].buttons.firstMatch.tap()
+		app.buttons["Close"].firstMatch.tap()
+		XCTAssertTrue(app.navigationBars["Unread"].waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("pseudo-spaces-room-list")
+		if !app.staticTexts["Direct Chats"].exists {
+			app.navigationBars.buttons.firstMatch.tap()
+		}
+		XCTAssertTrue(app.staticTexts["Direct Chats"].waitForExistence(timeout: 5))
+		XCTAssertFalse(app.staticTexts["All Rooms"].exists)
+		XCTAssertFalse(app.staticTexts["Other Rooms"].exists)
+		sleep(1)
+		screenshot("pseudo-spaces-hidden")
+		app.staticTexts["Unread"].firstMatch.tap()
+		XCTAssertTrue(app.navigationBars["Unread"].waitForExistence(timeout: 5))
+
+		findSettings().tap()
+		app.staticTexts["Device preferences"].tap()
+		scroll(to: menu)
+		reset.tap()
+		XCTAssertTrue(reset.waitForNonExistence(timeout: 5))
+	}
+
 	private func setMessageBubbles(_ isEnabled: Bool) {
 		findSettings().tap()
 		app.staticTexts["Device preferences"].tap()

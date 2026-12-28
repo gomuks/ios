@@ -66,6 +66,14 @@ public final class StateStore {
 		}
 	}
 
+	/// The filter to show instead of the selected one if it's hidden or nothing is selected.
+	public func visibleFilter(for selected: RoomFilter?) -> RoomFilter {
+		if let selected, !preferences.isHidden(selected) {
+			return selected
+		}
+		return preferences.visibleFilters.first ?? topLevelSpaces.first.map(RoomFilter.space) ?? .all
+	}
+
 	/// Joined rooms and spaces with a matching name, alias or direct chat user. The earliest matches in the text and the
 	/// most recently active rooms are first.
 	public func roomsToMention(matching query: String) -> [RoomStore] {

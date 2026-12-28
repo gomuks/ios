@@ -12,9 +12,12 @@ public enum PreferenceLevel: String, CaseIterable, Sendable, Identifiable {
 public enum PreferenceKind: Sendable, Hashable {
 	case toggle
 	case choice([String])
+	/// A list of the general room filters that are hidden.
+	case hiddenFilters
 }
 
-/// Preferences shared with gomuks web, using the same keys and defaults. Web doesn't support `messageBubbles`.
+/// Preferences shared with gomuks web, using the same keys and defaults. Web doesn't support `messageBubbles`
+/// and `hiddenPseudoSpaces`.
 /// Preferences that only make sense in a browser are intentionally not listed.
 public enum Preference: String, CaseIterable, Sendable, Identifiable {
 	case sendReadReceipts = "send_read_receipts"
@@ -43,6 +46,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 	case hideFingerprint = "hide_fingerprint"
 	case roomListPreview = "room_list_preview"
 	case roomListStyle = "room_list_style"
+	case hiddenPseudoSpaces = "hidden_pseudo_spaces"
 	case pinFavorites = "pin_favorites"
 	case pinLowPriority = "pin_low_priority"
 	case muteLowPriority = "mute_low_priority"
@@ -53,7 +57,8 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 
 	public var levels: [PreferenceLevel] {
 		switch self {
-		case .showInviteAvatars, .roomListStyle, .pinFavorites, .pinLowPriority, .muteLowPriority, .alphabeticalOrder:
+		case .showInviteAvatars, .roomListStyle, .hiddenPseudoSpaces, .pinFavorites, .pinLowPriority, .muteLowPriority,
+			.alphabeticalOrder:
 			[.account, .device]
 		case .lowBandwidth:
 			[.device]
@@ -67,6 +72,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .codeBlockTheme: .choice(Self.codeBlockThemes)
 		case .gifProvider: .choice(GIFProvider.allCases.map(\.rawValue))
 		case .roomListStyle: .choice(["compact", "default", "spacious"])
+		case .hiddenPseudoSpaces: .hiddenFilters
 		default: .toggle
 		}
 	}
@@ -83,6 +89,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .codeBlockTheme: "auto"
 		case .gifProvider: "klipy"
 		case .roomListStyle: "default"
+		case .hiddenPseudoSpaces: []
 		default: true
 		}
 	}
@@ -91,6 +98,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		switch kind {
 		case .toggle: value.bool != nil
 		case .choice(let options): value.string.map(options.contains) ?? false
+		case .hiddenFilters: value.array?.allSatisfy { $0.string != nil } ?? false
 		}
 	}
 
@@ -122,6 +130,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .hideFingerprint: "Hide fingerprint"
 		case .roomListPreview: "Previews in room list"
 		case .roomListStyle: "Room list style"
+		case .hiddenPseudoSpaces: "Built-in spaces"
 		case .pinFavorites: "Pin favorites to top"
 		case .pinLowPriority: "Pin low priority to bottom"
 		case .muteLowPriority: "No unreads in low priority"
@@ -161,6 +170,7 @@ public enum Preference: String, CaseIterable, Sendable, Identifiable {
 		case .hideFingerprint: "Avoid sending data that's easily fingerprintable."
 		case .roomListPreview: "Should the room list have previews of message contents?"
 		case .roomListStyle: "Change how much space room list entries take."
+		case .hiddenPseudoSpaces: "Choose which built-in room lists are shown above your own spaces."
 		case .pinFavorites: "Always keep favorited rooms at the top of the room list."
 		case .pinLowPriority: "Always keep low priority rooms at the bottom of the room list."
 		case .muteLowPriority: "Hide the unread message counter in low priority rooms. Notifications are still counted."
@@ -268,7 +278,16 @@ public final class PreferenceStore {
 	}
 
 	public func resolved(_ preference: Preference, roomID: String? = nil) -> JSONValue {
-		for level in preference.levels.reversed() where !level.isRoom || roomID != nil {
+		resolved(preference, from: preference.levels, roomID: roomID)
+	}
+
+	/// The value that applies on the given level if it isn't overridden there.
+	public func inherited(_ preference: Preference, at level: PreferenceLevel, roomID: String? = nil) -> JSONValue {
+		resolved(preference, from: Array(preference.levels.prefix { $0 != level }), roomID: roomID)
+	}
+
+	private func resolved(_ preference: Preference, from levels: [PreferenceLevel], roomID: String?) -> JSONValue {
+		for level in levels.reversed() where !level.isRoom || roomID != nil {
 			if let value = value(preference, at: level, roomID: roomID) {
 				return value
 			}
@@ -282,6 +301,14 @@ public final class PreferenceStore {
 
 	public func string(_ preference: Preference, roomID: String? = nil) -> String {
 		resolved(preference, roomID: roomID).string ?? ""
+	}
+
+	public func isHidden(_ filter: RoomFilter) -> Bool {
+		filter.preferenceName.map(resolved(.hiddenPseudoSpaces).stringArray.contains) ?? false
+	}
+
+	public var visibleFilters: [RoomFilter] {
+		RoomFilter.general.filter { !isHidden($0) }
 	}
 
 	/// Changes a device-level preference. Account-level ones have to go through `Client`.

@@ -6,6 +6,20 @@ public enum RoomFilter: Hashable, Sendable {
 	case directChats
 	case orphans
 	case space(String)
+
+	/// The filters that exist in addition to the user's own spaces.
+	public static let general: [Self] = [.all, .unread, .directChats, .orphans]
+
+	/// The name in the `hidden_pseudo_spaces` preference, or nil for real spaces, which can't be hidden.
+	public var preferenceName: String? {
+		switch self {
+		case .all: "home"
+		case .unread: "unreads"
+		case .directChats: "direct_chats"
+		case .orphans: "space_orphans"
+		case .space: nil
+		}
+	}
 }
 
 /// Resolves which rooms belong to which space, including rooms in nested spaces.

@@ -33,7 +33,7 @@ struct RoomListSnapshot: Sendable {
 		rooms = entries.values.sorted(by: order.areInOrder)
 		isChanged = rooms != previous
 		let unread = rooms.filter(\.hasUnreads)
-		let filters = [.all, .unread, .directChats, .orphans] + spaces.edges.keys.map(RoomFilter.space)
+		let filters = RoomFilter.general + spaces.edges.keys.map(RoomFilter.space)
 		var counts: [RoomFilter: UnreadCounts] = [:]
 		for filter in filters {
 			let total = unread.filter(spaces.predicate(for: filter)).reduce(into: UnreadCounts()) { $0.add($1) }

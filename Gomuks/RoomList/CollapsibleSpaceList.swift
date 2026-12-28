@@ -18,7 +18,7 @@ struct CollapsibleSpaceList: View {
 	var body: some View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: 0) {
-				ForEach(RoomFilter.general, id: \.self) { filter in
+				ForEach(session.preferences.visibleFilters, id: \.self) { filter in
 					CollapsibleRow(filter: filter, isCollapsed: isCollapsed) {
 						Image(systemName: filter.icon).font(.title3).foregroundStyle(.tint)
 					}
@@ -116,7 +116,7 @@ private struct CollapsibleRow<Icon: View, Accessory: View>: View {
 	var body: some View {
 		let title = filter.title(in: session.store)
 		let badge = badge
-		let isSelected = session.filter == filter
+		let isSelected = session.visibleFilter == filter
 		let size = CollapsibleSpaceList.selectionSize
 		HStack(spacing: 0) {
 			Button { session.filter = filter } label: {

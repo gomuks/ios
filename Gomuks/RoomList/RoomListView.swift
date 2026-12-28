@@ -64,10 +64,7 @@ struct RoomListView: View {
 		.navigationSubtitle(statusText ?? "")
 		.toolbarTitleDisplayMode(.inlineLarge)
 		.toolbarTitleMenu {
-			filterButton(.all)
-			filterButton(.unread)
-			filterButton(.directChats)
-			filterButton(.orphans)
+			ForEach(session.preferences.visibleFilters, id: \.self) { filterButton($0) }
 			Divider()
 			ForEach(session.store.topLevelSpaces, id: \.self) { filterButton(.space($0)) }
 		}

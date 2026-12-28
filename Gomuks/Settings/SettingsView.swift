@@ -105,7 +105,7 @@ private struct PreferenceRow: View {
 	@Environment(Session.self) private var session
 
 	private var value: JSONValue? { session.preferences.value(preference, at: level, roomID: roomID) }
-	private var effective: JSONValue { value ?? session.preferences.resolved(preference, roomID: roomID) }
+	private var effective: JSONValue { value ?? session.preferences.inherited(preference, at: level, roomID: roomID) }
 
 	var body: some View {
 		switch preference.kind {
@@ -120,11 +120,59 @@ private struct PreferenceRow: View {
 				}
 				.labelsHidden()
 			}
+		case .hiddenFilters:
+			HStack {
+				title
+				Spacer()
+				filterMenu
+			}
 		}
 		if value != nil {
 			Button("Use inherited value", systemImage: "arrow.uturn.backward") { set(nil) }
 				.font(.subheadline)
 		}
+	}
+
+	private var filterMenu: some View {
+		let hidden = effective.stringArray
+		let filters = RoomFilter.general
+		let visibleCount = filters.count { !isHidden($0, in: hidden) }
+		let summary = switch visibleCount {
+		case 0: "None"
+		case filters.count: "All"
+		default: "\(visibleCount) of \(filters.count)"
+		}
+		return Menu {
+			ForEach(filters, id: \.self) { filter in
+				Toggle(
+					filter.title(in: session.store), systemImage: filter.icon,
+					isOn: Binding { !isHidden(filter, in: hidden) } set: { setHidden(filter, !$0) }
+				)
+			}
+		} label: {
+			HStack(spacing: 4) {
+				Text(summary)
+				Image(systemName: "chevron.up.chevron.down").font(.footnote)
+			}
+			.fixedSize()
+			.foregroundStyle(Color.secondary)
+		}
+		.accessibilityLabel(preference.title)
+		.accessibilityValue(summary)
+		.accessibilityIdentifier(preference.rawValue)
+	}
+
+	private func isHidden(_ filter: RoomFilter, in hidden: [String]) -> Bool {
+		filter.preferenceName.map(hidden.contains) ?? false
+	}
+
+	private func setHidden(_ filter: RoomFilter, _ isHidden: Bool) {
+		guard let name = filter.preferenceName else {
+			return
+		}
+		// Unknown names may be from other clients, so they're kept.
+		let others = effective.stringArray.filter { $0 != name }
+		set(.array((isHidden ? others + [name] : others).map(JSONValue.string)))
 	}
 
 	private var title: some View {

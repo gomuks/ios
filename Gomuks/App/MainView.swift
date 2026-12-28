@@ -44,7 +44,7 @@ struct MainView: View {
 						? CollapsibleSpaceList.collapsedWidth : CollapsibleSpaceList.width
 				))
 		} content: {
-			RoomListView(isCompact: horizontalSizeClass == .compact, filter: session.filter ?? .all)
+			RoomListView(isCompact: horizontalSizeClass == .compact, filter: session.visibleFilter)
 		} detail: {
 			// A stack is needed for the toolbar to be updated correctly when switching rooms.
 			NavigationStack {

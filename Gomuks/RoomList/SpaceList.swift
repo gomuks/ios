@@ -21,10 +21,14 @@ struct SpaceList: View {
 	}
 
 	private var list: some View {
-		@Bindable var session = session
-		return List(selection: $session.filter) {
-			Section {
-				ForEach(RoomFilter.general, id: \.self) { FilterRow(filter: $0) }
+		let filters = session.preferences.visibleFilters
+		// The system deselects the row when returning to this list on small screens, so that it can be tapped again.
+		let selection = Binding { session.filter.map { _ in session.visibleFilter } } set: { session.filter = $0 }
+		return List(selection: selection) {
+			if !filters.isEmpty {
+				Section {
+					ForEach(filters, id: \.self) { FilterRow(filter: $0) }
+				}
 			}
 			if !session.store.topLevelSpaces.isEmpty {
 				Section("Spaces") {
@@ -160,8 +164,6 @@ private struct UnreadBadgeText {
 }
 
 extension RoomFilter {
-	static let general: [Self] = [.all, .unread, .directChats, .orphans]
-
 	@MainActor
 	func title(in store: StateStore) -> String {
 		switch self {
