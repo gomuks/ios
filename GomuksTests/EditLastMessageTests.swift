@@ -124,7 +124,7 @@ private final class ThreadConnection: BackendConnection {
 
 	func authenticate() async throws {}
 
-	func execute(_ command: String, _ data: JSONValue) async throws -> JSONValue {
+	func execute(_ command: String, _ data: JSONValue, stream: StreamPosition?) async throws -> JSONValue {
 		guard command == "paginate_manual", data["thread_root"] != nil else {
 			// The room would leave the detached timeline if there weren't any newer messages.
 			throw BackendError.invalidResponse

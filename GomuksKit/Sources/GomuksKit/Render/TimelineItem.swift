@@ -40,6 +40,8 @@ public enum BodyKind: Sendable, Hashable {
 			if isRedacted {
 				return .redacted
 			}
+		case EventType.callMember, EventType.callDecline:
+			return isRedacted || CallEvent(event) == nil ? .hidden : .state
 		default:
 			return .hidden
 		}
@@ -231,6 +233,9 @@ public struct TimelineBuilder {
 			if !showMembership || (!showProfileChanges && isProfileChange) {
 				return true
 			}
+		}
+		if let call = CallEvent(event), !showMembership, call == .joined || call == .left {
+			return true
 		}
 		let isUnredactable = [EventType.powerLevels, EventType.create, EventType.member].contains(event.type)
 		if event.redactedBy != nil, !showRedacted, !isUnredactable {

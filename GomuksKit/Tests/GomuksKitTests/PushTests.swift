@@ -52,6 +52,21 @@ struct PushTests {
 		#expect(message.text == "New message")
 	}
 
+	@Test func parsesCalls() throws {
+		func message(_ call: JSONValue) throws -> PushPayload.Message {
+			try #require(PushPayload(["messages": [[
+				"room_id": "!a", "event_id": "$b", "text": "Started a call", "sender": ["id": "@a:example.com"],
+				"sound": true, "call": call,
+			]]]).message)
+		}
+		let invite = try message(["expires_at": 5000, "rings": true])
+		#expect(invite.call?.expiresAt == Date(timeIntervalSince1970: 5))
+		#expect(invite.call?.rings == true)
+		#expect(invite.text == "Started a call" && invite.hasSound)
+		let withdrawal = try message(["ended": true])
+		#expect(withdrawal.text == "Ended the call" && !withdrawal.hasSound)
+	}
+
 	@Test func keepsMessagesNewerThanDismissal() throws {
 		func notification(_ roomID: String, _ timestamp: Int) throws -> MessageNotification {
 			try #require(MessageNotification(userInfo: ["room_id": roomID, "event_id": "$a", "timestamp": timestamp]))

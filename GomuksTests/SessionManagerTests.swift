@@ -269,7 +269,7 @@ private actor FakeConnection: BackendConnection {
 
 	func authenticate() async throws {}
 
-	func execute(_ command: String, _ data: JSONValue) async throws -> JSONValue { .array([]) }
+	func execute(_ command: String, _ data: JSONValue, stream: StreamPosition?) async throws -> JSONValue { .array([]) }
 
 	func openEventStream(
 		position: StreamPosition, serverTimestamp: Int?

@@ -159,8 +159,12 @@ public actor RemoteConnection: BackendConnection {
 		return try await load(authorized(request))
 	}
 
-	public func execute(_ command: String, _ data: JSONValue) async throws -> JSONValue {
-		var request = URLRequest(url: url("exec").appending(path: command))
+	public func execute(_ command: String, _ data: JSONValue, stream: StreamPosition?) async throws -> JSONValue {
+		var query: [String: String] = [:]
+		if let runID = stream?.runID, let listenerID = stream?.listenerID {
+			query = ["run_id": runID, "listener_id": String(listenerID)]
+		}
+		var request = URLRequest(url: url("exec/\(command)", query: query))
 		request.httpMethod = "POST"
 		request.httpBody = data.serialized()
 		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -296,9 +300,9 @@ public actor RemoteConnection: BackendConnection {
 		position: StreamPosition, serverTimestamp: Int?
 	) -> AsyncThrowingStream<StreamMessage, any Error> {
 		var query: [String: String] = [:]
-		if let runID = position.runID, let lastReceivedEvent = position.lastReceivedEvent {
+		if let runID = position.runID {
 			query["run_id"] = runID
-			query["last_received_event"] = String(lastReceivedEvent)
+			query["last_received_event"] = position.lastReceivedEvent.map(String.init)
 			query["prev_listener_id"] = position.listenerID.map(String.init)
 		}
 		query["last_server_ts"] = serverTimestamp.map(String.init)

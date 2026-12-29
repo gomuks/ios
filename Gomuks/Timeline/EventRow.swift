@@ -294,6 +294,9 @@ private struct SmallEventView: View {
 			Group {
 				if item.kind == .state, let description = StateDescription(item.event, in: room) {
 					HStack(spacing: 6) {
+						if description.isCall {
+							Image(systemName: "phone.fill").imageScale(.small).accessibilityHidden(true)
+						}
 						Text(description.text)
 						ForEach(Array(description.avatars.enumerated()), id: \.offset) { index, url in
 							if index > 0 {

@@ -8,6 +8,8 @@ public struct SyncRoom: Sendable {
 	public var reset = false
 	public var accountData: [String: JSONValue] = [:]
 	public var receipts: [String: [Receipt]] = [:]
+	/// The call in the room, if it has changed.
+	public var rtc: RoomRTC?
 
 	init(_ json: JSONValue) {
 		meta = json["meta"].flatMap(RoomMeta.init)
@@ -17,6 +19,7 @@ public struct SyncRoom: Sendable {
 		reset = json["reset"]?.bool ?? false
 		accountData = json["account_data"]?.object?.compactMapValues { $0["content"] } ?? [:]
 		receipts = Receipt.parseMap(json["receipts"])
+		rtc = json["rtc"].flatMap { $0.object == nil ? nil : RoomRTC($0) }
 	}
 
 	init(meta: RoomMeta, events: [Event], state: [String: [String: EventRowID]], accountData: [String: JSONValue]) {
@@ -92,12 +95,14 @@ public struct DecryptedEvents: Sendable {
 	public let previewEventRowID: EventRowID?
 	public let sortingTimestamp: Int?
 	public let events: [Event]
+	public let rtc: RoomRTC?
 
 	init(_ json: JSONValue) {
 		roomID = json["room_id"]?.string ?? ""
 		previewEventRowID = json["preview_event_rowid"]?.int.flatMap { $0 == 0 ? nil : $0 }
 		sortingTimestamp = json["sorting_timestamp"]?.int.flatMap { $0 <= 0 ? nil : $0 }
 		events = json["events"]?.array?.compactMap(Event.init) ?? []
+		rtc = json["rtc"].flatMap { $0.object == nil ? nil : RoomRTC($0) }
 	}
 }
 
@@ -111,6 +116,7 @@ public enum BackendEvent: Sendable {
 	case sendComplete(Event)
 	case typing(roomID: String, userIDs: [String])
 	case imageAuthToken(String)
+	case rtcKey(RTCKey)
 
 	init?(command: String, data: JSONValue) {
 		switch command {
@@ -133,6 +139,11 @@ public enum BackendEvent: Sendable {
 			self = .sendComplete(event)
 		case "typing":
 			self = .typing(roomID: data["room_id"]?.string ?? "", userIDs: data["user_ids"]?.stringArray ?? [])
+		case "rtc_key":
+			guard let key = RTCKey(data) else {
+				return nil
+			}
+			self = .rtcKey(key)
 		case "image_auth_token":
 			self = .imageAuthToken(data.string ?? "")
 		default:

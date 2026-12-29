@@ -36,6 +36,7 @@ public final class RoomStore: Identifiable {
 	public private(set) var eventRevision = 0
 	public private(set) var receiptRevision = 0
 	public private(set) var accountData: [String: JSONValue] = [:]
+	public private(set) var rtc: RoomRTC?
 	/// Votes in polls that have been displayed, by the ID of the poll and the row ID of the vote.
 	private var pollResponses: [String: [EventRowID: Event]] = [:]
 
@@ -236,6 +237,9 @@ public final class RoomStore: Identifiable {
 		if !sync.accountData.isEmpty {
 			accountData.merge(sync.accountData) { _, new in new }
 		}
+		if let newRTC = sync.rtc, newRTC != rtc {
+			rtc = newRTC
+		}
 		store(sync.events)
 		if !sync.state.isEmpty {
 			for (type, changes) in sync.state {
@@ -423,6 +427,9 @@ public final class RoomStore: Identifiable {
 	}
 
 	func applyDecrypted(_ decrypted: DecryptedEvents) {
+		if let newRTC = decrypted.rtc {
+			rtc = newRTC
+		}
 		store(decrypted.events)
 		rebuildTimeline()
 		if let previewEventRowID = decrypted.previewEventRowID {

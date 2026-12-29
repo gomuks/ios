@@ -38,6 +38,15 @@ public final class Client {
 	@ObservationIgnored private var cache: StateCache?
 	@ObservationIgnored private var cacheLoad: Task<Void, Never>?
 	@ObservationIgnored private var arePacksOutdated = false
+	@ObservationIgnored private var callPingTask: Task<Void, Never>?
+	/// The call that this client is in. The backend leaves calls by itself if it doesn't receive pings often enough.
+	@ObservationIgnored weak var activeCall: CallSession? {
+		didSet { startCallPings() }
+	}
+	/// Called when the call in a room changes, including when others join it or stop inviting the user.
+	@ObservationIgnored public var onCallChange: ((RoomStore) -> Void)?
+	/// Whether the backend has the commands for joining calls.
+	public private(set) var supportsCalls = false
 	@ObservationIgnored private var pendingStateRequests: [(roomID: String, type: String, stateKey: String)] = []
 
 	public var userID: String { state?.userID ?? store.userID }
@@ -198,6 +207,7 @@ public final class Client {
 			}
 			position.runID = runID
 			position.listenerID = listenerID
+			activeCall?.streamReconnected()
 		case .clientState(let newState):
 			state = newState
 			let changedUser = !store.userID.isEmpty && newState.userID != store.userID
@@ -217,6 +227,9 @@ public final class Client {
 			syncStatus = newStatus
 		case .syncComplete(let sync):
 			store.applySync(sync)
+			for (roomID, room) in sync.rooms where room.rtc != nil {
+				callChanged(in: roomID)
+			}
 			if sync.isCatchup {
 				// Catchups only contain the preview of each room, not other state that has changed.
 				arePacksOutdated = true
@@ -230,15 +243,21 @@ public final class Client {
 			// Packs aren't cached, and their rooms may not have been synced yet when the subscriptions are received.
 			loadSubscribedPacks()
 			loadCommands()
+			checkCallSupport()
 			Task { await flushCache() }
 		case .eventsDecrypted(let decrypted):
 			store.applyDecrypted(decrypted)
+			if decrypted.rtc != nil {
+				callChanged(in: decrypted.roomID)
+			}
 		case .sendComplete(let event):
 			store.rooms[event.roomID]?.applySendComplete(event)
 		case .typing(let roomID, let userIDs):
 			store.rooms[roomID]?.applyTyping(userIDs)
 		case .imageAuthToken(let token):
 			imageAuthToken = token
+		case .rtcKey(let key):
+			activeCall?.receive(key)
 		}
 	}
 
@@ -298,11 +317,13 @@ public final class Client {
 	}
 
 	@discardableResult
-	public func request(_ command: String, _ data: JSONValue = .object([:])) async throws -> JSONValue {
+	public func request(
+		_ command: String, _ data: JSONValue = .object([:]), stream: StreamPosition? = nil
+	) async throws -> JSONValue {
 		#if DEBUG
 		try DebugWriteGuard.check(command, data)
 		#endif
-		return try await connection.execute(command, data)
+		return try await connection.execute(command, data, stream: stream)
 	}
 
 	private func room(_ roomID: String) throws -> RoomStore {
@@ -886,16 +907,22 @@ public final class Client {
 	private static let pushGateway = "push.gomuks.app"
 
 	/// Registers this device for push notifications. Must be repeated before the registration expires after 30 days.
-	public func registerPush(_ identity: PushIdentity, token: Data, appID: String, isSandbox: Bool) async throws {
+	///
+	/// The VoIP token is used for calls that should ring.
+	public func registerPush(
+		_ identity: PushIdentity, token: Data, voipToken: Data?, appID: String, isSandbox: Bool
+	) async throws {
+		func hex(_ token: Data) -> JSONValue {
+			.string(token.map { String(format: "%02x", $0) }.joined())
+		}
+		let data: JSONValue = [
+			"token": hex(token), "gateway": .string(Self.pushGateway), "app_id": .string(appID),
+			"sandbox": .bool(isSandbox),
+		]
 		try await request("register_push", [
 			"device_id": .string(identity.deviceID.uuidString),
 			"type": "apns",
-			"data": [
-				"token": .string(token.map { String(format: "%02x", $0) }.joined()),
-				"gateway": .string(Self.pushGateway),
-				"app_id": .string(appID),
-				"sandbox": .bool(isSandbox),
-			],
+			"data": data.setting("voip_token", voipToken.map(hex)),
 			"encryption": ["key": .string(identity.key.base64EncodedString())],
 			"expiration": .int(Int64(Date.now.addingTimeInterval(30 * 24 * 60 * 60).timeIntervalSince1970)),
 		])
@@ -1184,6 +1211,119 @@ public final class Client {
 		return roomID
 	}
 
+	// MARK: Calls
+
+	private func callChanged(in roomID: String) {
+		guard let room = store.rooms[roomID] else {
+			return
+		}
+		if let activeCall, activeCall.roomID == roomID {
+			activeCall.update(room.rtc)
+		}
+		onCallChange?(room)
+	}
+
+	private func checkCallSupport() {
+		Task {
+			// Leaving a call that doesn't exist does nothing, but fails if the backend doesn't have the command.
+			supportsCalls = (try? await leaveCall("")) != nil
+		}
+	}
+
+	private func startCallPings() {
+		callPingTask?.cancel()
+		guard activeCall != nil else {
+			return
+		}
+		callPingTask = Task { [weak self] in
+			var failures = 0
+			while !Task.isCancelled {
+				try? await Task.sleep(for: .seconds(10))
+				guard !Task.isCancelled, let self, activeCall != nil else {
+					return
+				}
+				guard status == .connected else {
+					continue
+				}
+				let current = position
+				do {
+					let result = try await connection.ping(current)
+					failures = 0
+					if result == .backendRestarted, position.listenerID == current.listenerID {
+						reconnect()
+					}
+				} catch {
+					failures += 1
+					log.error("Failed to ping backend during call: \(error)")
+					if failures >= 2, position.listenerID == current.listenerID {
+						failures = 0
+						reconnect()
+					}
+				}
+			}
+		}
+	}
+
+	/// The position of the current event stream, which must be open for joining calls.
+	private func openStream() async throws -> StreamPosition {
+		for _ in 0..<200 {
+			switch status {
+			case .connected where position.listenerID != nil: return position
+			case .failed(let error): throw BackendError.command(error)
+			default: try await Task.sleep(for: .milliseconds(100))
+			}
+		}
+		throw URLError(.timedOut)
+	}
+
+	func joinCall(in roomID: String, video: Bool) async throws -> RTCJoinResponse {
+		let response = try await request(
+			"rtc_join", ["room_id": .string(roomID), "video": .bool(video)], stream: try await openStream()
+		)
+		guard let joined = RTCJoinResponse(response) else {
+			throw BackendError.invalidResponse
+		}
+		return joined
+	}
+
+	/// Moves the call to the current event stream and returns the latest keys of all members.
+	func resumeCall(_ memberID: String) async throws -> [RTCKey] {
+		let response = try await request(
+			"rtc_resume", ["member_id": .string(memberID)], stream: try await openStream()
+		)
+		return response["keys"]?.array?.compactMap(RTCKey.init) ?? []
+	}
+
+	func leaveCall(_ memberID: String) async throws {
+		try await request("rtc_leave", ["member_id": .string(memberID)])
+	}
+
+	func setCallVideo(_ memberID: String, _ video: Bool) async throws {
+		try await request("rtc_set_video", ["member_id": .string(memberID), "video": .bool(video)])
+	}
+
+	func subscribeToCall(in roomID: String, transport: RTCTransport) async throws -> String {
+		let response = try await request("rtc_subscribe", ["room_id": .string(roomID), "transport": transport.json])
+		guard let token = response["jwt"]?.nonEmptyString else {
+			throw BackendError.invalidResponse
+		}
+		return token
+	}
+
+	/// Works before anything has been synced, as calls can be declined without opening the app.
+	public func declineCall(in roomID: String, invite eventID: String) async throws {
+		try await request("rtc_decline", ["room_id": .string(roomID), "event_id": .string(eventID)])
+	}
+
+	/// Whether the user can join the call in a room, or start one if there isn't one.
+	public func canCall(in room: RoomStore) -> Bool {
+		guard supportsCalls, !room.meta.isTombstoned else {
+			return false
+		}
+		return room.rtc?.isSlotOpen == true
+			|| room.powerLevels.level(of: userID) >= room.powerLevels.level(forEvent: EventType.callSlot, state: true)
+	}
+
 	// MARK: Media
 
 	public func playableMediaURL(_ uri: ContentURI, isEncrypted: Bool) -> URL {
@@ -1205,6 +1345,8 @@ enum DebugWriteGuard {
 	private static let readOnlyCommands: Set<String> = [
 		"paginate", "paginate_manual", "resolve_alias", "track_user_devices", "search_local", "search_server",
 		"calculate_room_id",
+		// These only affect a call that was joined using rtc_join, which has a room ID.
+		"rtc_leave", "rtc_resume", "rtc_set_video",
 	]
 
 	static func check(_ command: String, _ data: JSONValue) throws {

@@ -10,7 +10,8 @@ public protocol BackendConnection: Sendable {
 	/// Makes sure that the backend can be used. Called before opening the event stream.
 	func authenticate() async throws
 
-	func execute(_ command: String, _ data: JSONValue) async throws -> JSONValue
+	/// Commands that only apply while connected to the event stream need the position of the stream.
+	func execute(_ command: String, _ data: JSONValue, stream: StreamPosition?) async throws -> JSONValue
 
 	func openEventStream(
 		position: StreamPosition, serverTimestamp: Int?
@@ -37,6 +38,12 @@ public protocol BackendConnection: Sendable {
 	func codeTheme(_ name: String) async throws -> String
 
 	func urlPreview(_ link: String, encrypt: Bool) async throws -> JSONValue
+}
+
+extension BackendConnection {
+	public func execute(_ command: String, _ data: JSONValue) async throws -> JSONValue {
+		try await execute(command, data, stream: nil)
+	}
 }
 
 /// Where to resume the event stream from.

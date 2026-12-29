@@ -197,7 +197,7 @@ actor FakeConnection: BackendConnection {
 
 	func authenticate() async throws {}
 
-	func execute(_ command: String, _ data: JSONValue) async throws -> JSONValue {
+	func execute(_ command: String, _ data: JSONValue, stream: StreamPosition?) async throws -> JSONValue {
 		commands.append(command)
 		return try respond(command, data)
 	}

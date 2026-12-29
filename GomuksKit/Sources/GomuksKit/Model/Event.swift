@@ -19,6 +19,10 @@ public struct LocalContent: Sendable, Hashable {
 	public var editSource: String?
 	public var wasPlaintext = false
 	public var bigEmoji = false
+	/// Whether a call membership only renews an earlier one.
+	public var isCallRenewal = false
+	/// Whether a call membership started the call.
+	public var isCallStart = false
 
 	public init(sanitizedHTML: String? = nil) {
 		self.sanitizedHTML = sanitizedHTML
@@ -30,6 +34,8 @@ public struct LocalContent: Sendable, Hashable {
 		editSource = json["edit_source"]?.nonEmptyString
 		wasPlaintext = json["was_plaintext"]?.bool ?? false
 		bigEmoji = json["big_emoji"]?.bool ?? false
+		isCallRenewal = json["rtc_renewal"]?.bool ?? false
+		isCallStart = json["rtc_start"]?.bool ?? false
 	}
 }
 
@@ -197,6 +203,10 @@ public enum EventType {
 	public static let pinnedEvents = "m.room.pinned_events"
 	public static let redaction = "m.room.redaction"
 	public static let pollStart = "org.matrix.msc3381.poll.start"
+	public static let callSlot = "m.rtc.slot"
+	public static let callMember = "m.rtc.member"
+	public static let callInvite = "org.matrix.msc4075.rtc.notification"
+	public static let callDecline = "org.matrix.msc4310.rtc.decline"
 	public static let tag = "m.tag"
 	public static let preferences = "fi.mau.gomuks.preferences"
 }

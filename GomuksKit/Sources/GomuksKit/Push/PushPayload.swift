@@ -34,6 +34,18 @@ public struct PushPayload: Sendable, Hashable {
 		}
 	}
 
+	public struct Call: Sendable, Hashable {
+		public let expiresAt: Date
+		public let hasEnded: Bool
+		public let rings: Bool
+
+		init(_ json: JSONValue) {
+			expiresAt = Date(milliseconds: json["expires_at"]?.int ?? 0)
+			hasEnded = json["ended"]?.bool ?? false
+			rings = json["rings"]?.bool ?? false
+		}
+	}
+
 	public struct Message: Sendable, Hashable {
 		public let roomID: String
 		public let roomName: String
@@ -47,6 +59,8 @@ public struct PushPayload: Sendable, Hashable {
 		public let isMention: Bool
 		public let isReply: Bool
 		public let hasSound: Bool
+		/// Set if the message is an invite to a call or the withdrawal of one.
+		public let call: Call?
 
 		init?(_ json: JSONValue) {
 			guard let roomID = json["room_id"]?.string, let eventID = json["event_id"]?.string,
@@ -62,10 +76,11 @@ public struct PushPayload: Sendable, Hashable {
 			isDM = json["is_dm"]?.bool ?? false
 			timestamp = json["timestamp"]?.int ?? 0
 			ownUser = User(json["self"])
-			text = json["text"]?.nonEmptyString ?? "New message"
+			call = json["call"].map(Call.init)
+			text = call?.hasEnded == true ? "Ended the call" : json["text"]?.nonEmptyString ?? "New message"
 			isMention = json["mention"]?.bool ?? false
 			isReply = json["reply"]?.bool ?? false
-			hasSound = json["sound"]?.bool ?? false
+			hasSound = json["sound"]?.bool ?? false && call?.hasEnded != true
 		}
 	}
 

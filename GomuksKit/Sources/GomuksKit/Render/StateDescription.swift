@@ -6,8 +6,17 @@ public struct StateDescription {
 	public let text: String
 	/// Avatars related to the change, for example the old and new avatar when a user changes theirs.
 	public let avatars: [String]
+	/// Whether the event is about a call instead of the state of the room.
+	public let isCall: Bool
 
 	public init?(_ event: Event, in room: RoomStore) {
+		if let call = CallEvent(event) {
+			text = "\(room.displayName(event.sender)) \(call.description)"
+			avatars = []
+			isCall = true
+			return
+		}
+		isCall = false
 		guard let stateKey = event.stateKey else {
 			return nil
 		}

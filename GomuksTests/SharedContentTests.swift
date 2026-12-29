@@ -180,7 +180,7 @@ private final class ShareConnection: BackendConnection {
 
 	func authenticate() async throws {}
 
-	func execute(_ command: String, _ data: JSONValue) async throws -> JSONValue {
+	func execute(_ command: String, _ data: JSONValue, stream: StreamPosition?) async throws -> JSONValue {
 		guard command == "get_specific_room_state" else {
 			sent.append(data["base_content"] ?? data["text"] ?? .null)
 			await onSend()

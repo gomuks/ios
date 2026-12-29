@@ -90,7 +90,8 @@ final class PushManager {
 		var registration: Registration?
 		do {
 			try await client.registerPush(
-				identity, token: token, appID: Bundle.main.bundleIdentifier ?? "", isSandbox: Self.usesSandbox
+				identity, token: token, voipToken: nil, appID: Bundle.main.bundleIdentifier ?? "",
+				isSandbox: Self.usesSandbox
 			)
 			registration = Registration(identity: identity, token: token)
 			newStatus = .enabled
