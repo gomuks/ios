@@ -17,6 +17,7 @@ final class PushManager {
 	private struct Registration {
 		let identity: PushIdentity
 		let token: Data
+		let voipToken: Data?
 		let date = Date.now
 	}
 
@@ -26,6 +27,9 @@ final class PushManager {
 	@ObservationIgnored private var registrations: [BackendID: Registration] = [:]
 	/// The system provides the token again whenever another backend connects.
 	@ObservationIgnored private var registering: Set<BackendID> = []
+	@ObservationIgnored private var token: Data?
+	/// The token for incoming calls, which is requested separately from the one for notifications.
+	@ObservationIgnored private var voipToken: Data?
 
 	init(registry: BackendRegistry) {
 		self.registry = registry
@@ -64,7 +68,15 @@ final class PushManager {
 		}
 	}
 
+	func setVoIPToken(_ voipToken: Data?) async {
+		self.voipToken = voipToken
+		if let token {
+			await register(token: token)
+		}
+	}
+
 	func register(token: Data) async {
+		self.token = token
 		await withDiscardingTaskGroup { group in
 			// Backends that aren't connected are registered the next time they are.
 			for client in clients.values where client.status == .connected {
@@ -77,7 +89,7 @@ final class PushManager {
 		let storage = client.storage
 		let identity = storage.pushIdentity.load() ?? PushIdentity()
 		if let last = registrations[storage.id], last.identity == identity, last.token == token,
-			last.date.timeIntervalSinceNow > -12 * 60 * 60 {
+			last.voipToken == voipToken, last.date.timeIntervalSinceNow > -12 * 60 * 60 {
 			statuses[storage.id] = .enabled
 			return
 		}
@@ -86,14 +98,15 @@ final class PushManager {
 		}
 		defer { registering.remove(storage.id) }
 		storage.pushIdentity.save(identity)
+		let voipToken = voipToken
 		let newStatus: Status
 		var registration: Registration?
 		do {
 			try await client.registerPush(
-				identity, token: token, voipToken: nil, appID: Bundle.main.bundleIdentifier ?? "",
+				identity, token: token, voipToken: voipToken, appID: Bundle.main.bundleIdentifier ?? "",
 				isSandbox: Self.usesSandbox
 			)
-			registration = Registration(identity: identity, token: token)
+			registration = Registration(identity: identity, token: token, voipToken: voipToken)
 			newStatus = .enabled
 			log.info("Registered for push notifications")
 		} catch {
@@ -103,6 +116,9 @@ final class PushManager {
 		if clients[storage.id] === client {
 			registrations[storage.id] = registration ?? registrations[storage.id]
 			statuses[storage.id] = newStatus
+			if registration != nil, self.voipToken != voipToken {
+				Task { await register(client, token: token) }
+			}
 		}
 	}
 
@@ -131,6 +147,7 @@ final class PushManager {
 		// The system token is invalidated too, so pushes will stop even if the backend can't be reached.
 		UIApplication.shared.unregisterForRemoteNotifications()
 		registrations = [:]
+		token = nil
 		let center = UNUserNotificationCenter.current()
 		center.removeAllDeliveredNotifications()
 		try? await center.setBadgeCount(0)

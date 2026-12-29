@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A00000000000000000000001 /* GomuksKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000002 /* GomuksKit */; };
+		A00000000000000000000091 /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000092 /* LiveKit */; };
 		A00000000000000000000041 /* GomuksKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000042 /* GomuksKit */; };
 		A00000000000000000000043 /* GomuksNotifications.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A00000000000000000000044 /* GomuksNotifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A00000000000000000000051 /* GomuksKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000052 /* GomuksKit */; };
@@ -147,6 +148,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A00000000000000000000001 /* GomuksKit in Frameworks */,
+				A00000000000000000000091 /* LiveKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -236,6 +238,7 @@
 			name = Gomuks;
 			packageProductDependencies = (
 				A00000000000000000000002 /* GomuksKit */,
+				A00000000000000000000092 /* LiveKit */,
 			);
 			productName = Gomuks;
 			productReference = A00000000000000000000004 /* Gomuks.app */;
@@ -361,6 +364,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A00000000000000000000012 /* XCLocalSwiftPackageReference "GomuksKit" */,
+				A00000000000000000000093 /* XCRemoteSwiftPackageReference "client-sdk-swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A0000000000000000000000A /* Products */;
@@ -587,8 +591,8 @@
 				INFOPLIST_FILE = Gomuks/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = gomuks;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used for sending photos and videos.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone is used for recording videos and voice messages.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used for sending photos and videos, and for video calls.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone is used for calls and for recording videos and voice messages.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -618,8 +622,8 @@
 				INFOPLIST_FILE = Gomuks/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = gomuks;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used for sending photos and videos.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone is used for recording videos and voice messages.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera is used for sending photos and videos, and for video calls.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone is used for calls and for recording videos and voice messages.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -838,7 +842,23 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		A00000000000000000000093 /* XCRemoteSwiftPackageReference "client-sdk-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/livekit/client-sdk-swift";
+			requirement = {
+				kind = exactVersion;
+				version = 2.21.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		A00000000000000000000092 /* LiveKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A00000000000000000000093 /* XCRemoteSwiftPackageReference "client-sdk-swift" */;
+			productName = LiveKit;
+		};
 		A00000000000000000000002 /* GomuksKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = GomuksKit;

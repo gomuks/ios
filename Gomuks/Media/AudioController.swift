@@ -53,7 +53,9 @@ final class AudioController {
 		if assetDuration.isNumeric {
 			duration = assetDuration.seconds
 		}
-		try await Self.activateSession()
+		if !CallAudio.isInUse {
+			try await Self.activateSession()
+		}
 		try Task.checkCancellation()
 		let item = AVPlayerItem(asset: asset)
 		let player = AVPlayer(playerItem: item)
@@ -96,7 +98,7 @@ final class AudioController {
 		}
 		timeObserver = nil
 		player?.pause()
-		if player != nil {
+		if player != nil, !CallAudio.isInUse {
 			Task { await Self.deactivateSession() }
 		}
 		player = nil

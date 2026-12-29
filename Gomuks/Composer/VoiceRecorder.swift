@@ -5,11 +5,13 @@ import Observation
 final class VoiceRecorder {
 	enum RecordingError: LocalizedError {
 		case permissionDenied
+		case callActive
 		case failed
 
 		var errorDescription: String? {
 			switch self {
 			case .permissionDenied: "Allow microphone access for gomuks in the Settings app to record voice messages."
+			case .callActive: "Voice messages can't be recorded during calls."
 			case .failed: "Couldn't start recording."
 			}
 		}
@@ -26,6 +28,9 @@ final class VoiceRecorder {
 	func start() async throws {
 		guard !isRecording else {
 			return
+		}
+		guard !CallAudio.isInUse else {
+			throw RecordingError.callActive
 		}
 		guard await AVAudioApplication.requestRecordPermission() else {
 			throw RecordingError.permissionDenied
@@ -78,7 +83,9 @@ final class VoiceRecorder {
 		recorder?.stop()
 		recorder = nil
 		isRecording = false
-		Task { await Self.deactivateSession() }
+		if !CallAudio.isInUse {
+			Task { await Self.deactivateSession() }
+		}
 	}
 
 	private func updateMeter() {

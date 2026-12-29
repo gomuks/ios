@@ -11,7 +11,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 		static let markRead = "mark-read"
 	}
 
-	let sessions = SessionManager()
+	let sessions: SessionManager
+	let calls: CallManager
+
+	override init() {
+		sessions = SessionManager()
+		calls = CallManager(sessions: sessions)
+		super.init()
+	}
 
 	func application(
 		_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?

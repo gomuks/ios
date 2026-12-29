@@ -23,6 +23,17 @@ final class SessionManager {
 	@ObservationIgnored private var observers: [BackendID: Task<Void, Never>] = [:]
 	@ObservationIgnored private var removal: Task<Void, Never>?
 	@ObservationIgnored private var isActive = false
+	@ObservationIgnored var onSessionCreated: ((Session) -> Void)?
+	/// Called before disconnecting from a backend that's being removed.
+	@ObservationIgnored var onRemove: ((BackendID) async -> Void)?
+	/// These stay connected even if the app is in the background.
+	@ObservationIgnored var backendsWithCalls: Set<BackendID> = [] {
+		didSet {
+			if backendsWithCalls != oldValue {
+				updateConnections()
+			}
+		}
+	}
 
 	private static let selectedKey = "selected_backend"
 	private static let donationsHaveGroupsKey = "donations_have_groups"
@@ -81,6 +92,7 @@ final class SessionManager {
 		let session = Session(connection: connection, storage: BackendStorage(id))
 		sessions[id] = session
 		observers[id] = Task { [weak self] in await self?.observe(session) }
+		onSessionCreated?(session)
 		return session
 	}
 
@@ -114,7 +126,7 @@ final class SessionManager {
 	private func updateConnections() {
 		for session in sessions.values {
 			let isWanted = session === current || backend(session.id)?.connectionMode == .eager
-			session.setConnected(isActive && isWanted)
+			session.setConnected((isActive && isWanted) || backendsWithCalls.contains(session.id))
 		}
 	}
 
@@ -199,8 +211,12 @@ final class SessionManager {
 		}
 	}
 
+	func decryptPush(_ userInfo: [AnyHashable: Any]) throws -> (backend: BackendProfile, payload: PushPayload) {
+		try registry.decryptPush(userInfo)
+	}
+
 	func handleBackgroundPush(_ userInfo: [AnyHashable: Any]) async throws {
-		let (backend, payload) = try registry.decryptPush(userInfo)
+		let (backend, payload) = try decryptPush(userInfo)
 		await MessageNotification.removeDismissed(by: payload, from: backend.id)
 		if let unreadCount = payload.unreadCount {
 			unreadCounts[backend.id] = unreadCount
@@ -296,6 +312,7 @@ final class SessionManager {
 		let isLast = backends.isEmpty
 		let task = Task {
 			await previousRemoval?.value
+			await onRemove?(id)
 			await push.deactivate(id, client: session?.client)
 			await session?.destroy()
 			BackendStorage(id).delete(keepingDevicePreferences: isLast)

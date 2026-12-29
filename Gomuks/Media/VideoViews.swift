@@ -105,7 +105,9 @@ struct FullScreenVideo: View {
 			}
 		}
 		.task {
-			try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+			if !CallAudio.isInUse {
+				try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+			}
 			let asset = AVURLAsset(url: url)
 			guard (try? await asset.load(.isPlayable)) == true else {
 				hasFailed = !Task.isCancelled
