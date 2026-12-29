@@ -113,10 +113,12 @@ struct CallGrid: View {
 		}
 	}
 
-	/// Finds the number of columns with the largest squares.
+	/// Finds the number of columns with the largest squares, and the most columns if the squares have the same size.
 	static func columns(count: Int, size: CGSize) -> Int {
 		let options = 1...max(1, min(count, Int(size.width / minHeight)))
-		return options.max { side(columns: $0, count: count, size: size) < side(columns: $1, count: count, size: size) } ?? 1
+		return options.max {
+			(side(columns: $0, count: count, size: size), $0) < (side(columns: $1, count: count, size: size), $1)
+		} ?? 1
 	}
 
 	private static func side(columns: Int, count: Int, size: CGSize) -> Double {

@@ -23,7 +23,7 @@ final class LiveKitConnection: NSObject, MediaConnection {
 	private var identities: Set<String> = []
 	private var screenShare: LocalTrackPublication?
 	#if DEBUG && targetEnvironment(simulator)
-	private var testPattern: TestPattern?
+	private var testPatterns: [Track.Source: TestPattern] = [:]
 	private var testTone: TestTone?
 	#endif
 
@@ -61,7 +61,7 @@ final class LiveKitConnection: NSObject, MediaConnection {
 
 	func disconnect() async {
 		#if DEBUG && targetEnvironment(simulator)
-		testPattern?.stop()
+		testPatterns.values.forEach { $0.stop() }
 		testTone?.stop()
 		#endif
 		await room.disconnect()
@@ -172,9 +172,7 @@ final class LiveKitConnection: NSObject, MediaConnection {
 
 	private func makeCameraTrack() async throws -> LocalVideoTrack {
 		#if DEBUG && targetEnvironment(simulator)
-		let track = await LocalVideoTrack.createBufferTrack(name: Track.cameraName, source: .camera)
-		testPattern = TestPattern(track)
-		return track
+		return await makeTestTrack(name: Track.cameraName, source: .camera)
 		#else
 		guard await AVCaptureDevice.requestAccess(for: .video) else {
 			throw MediaPermissionError.camera
@@ -182,6 +180,15 @@ final class LiveKitConnection: NSObject, MediaConnection {
 		return await LocalVideoTrack.createCameraTrack(options: Self.cameraOptions)
 		#endif
 	}
+
+	#if DEBUG && targetEnvironment(simulator)
+	private func makeTestTrack(name: String, source: Track.Source) async -> LocalVideoTrack {
+		let track = await LocalVideoTrack.createBufferTrack(name: name, source: source)
+		testPatterns[source]?.stop()
+		testPatterns[source] = TestPattern(track)
+		return track
+	}
+	#endif
 
 	/// Keeps the camera running in split screen and picture in picture on devices that support it.
 	private func allowMultitasking(_ track: LocalVideoTrack) {
@@ -203,7 +210,7 @@ final class LiveKitConnection: NSObject, MediaConnection {
 		guard enabled else {
 			return
 		}
-		let track = await Self.makeScreenTrack()
+		let track = await makeScreenTrack()
 		track.capturer.processor = videoGate(for: .screenShareVideo)
 		do {
 			screenShare = try await room.localParticipant.publish(videoTrack: track)
@@ -214,7 +221,10 @@ final class LiveKitConnection: NSObject, MediaConnection {
 		track.capturer.add(delegate: self)
 	}
 
-	private static func makeScreenTrack() async -> LocalVideoTrack {
+	private func makeScreenTrack() async -> LocalVideoTrack {
+		#if DEBUG && targetEnvironment(simulator)
+		return await makeTestTrack(name: Track.screenShareVideoName, source: .screenShareVideo)
+		#else
 		#if canImport(ScreenCaptureKit)
 		if #available(iOS 27, *), SCContentSharingPicker.shared.isAvailable {
 			return await LocalVideoTrack.createIOSScreenShareTrack()
@@ -222,6 +232,7 @@ final class LiveKitConnection: NSObject, MediaConnection {
 		#endif
 		// This only captures the app itself.
 		return await LocalVideoTrack.createInAppScreenShareTrack()
+		#endif
 	}
 
 	private func screenCaptureStopped() {
