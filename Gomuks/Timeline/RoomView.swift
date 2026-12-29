@@ -13,6 +13,9 @@ struct RoomView: View {
 
 	var body: some View {
 		timeline
+			.safeAreaInset(edge: .top, spacing: 0) {
+				OngoingCallBanner(room: room)
+			}
 			.safeAreaInset(edge: .bottom, spacing: 0) {
 				ComposerView(context: context)
 					.overlay(alignment: .topTrailing) { scrollToBottomButton }
@@ -125,7 +128,12 @@ struct RoomView: View {
 
 	private var maxHeaderWidth: Double {
 		let buttonWidth = 74.0
-		return max(0, width - buttonWidth - (room.pinnedEvents.isEmpty ? 16 : buttonWidth))
+		let trailingWidth = switch (client.canCall(in: room), !room.pinnedEvents.isEmpty) {
+		case (false, false): 16.0
+		case (true, true): buttonWidth + 44
+		default: buttonWidth
+		}
+		return max(0, width - buttonWidth - trailingWidth)
 	}
 
 	@ToolbarContentBuilder
@@ -144,6 +152,9 @@ struct RoomView: View {
 				.accessibilityHint("Opens room info")
 				.accessibilityIdentifier("room-header")
 			}
+		}
+		if client.canCall(in: room) {
+			ToolbarItem(placement: .primaryAction) { CallMenu(room: room) }
 		}
 		if !room.pinnedEvents.isEmpty {
 			ToolbarItem(placement: .primaryAction) {

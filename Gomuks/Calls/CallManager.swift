@@ -49,6 +49,9 @@ final class CallManager {
 	/// Why the previous call ended, if it wasn't ended by the user.
 	var message: String?
 	let audio = CallAudio()
+	let pictureInPicture = CallPictureInPicture()
+	/// Whether the system shows incoming calls, so the app doesn't have to.
+	var usesSystemInterface: Bool { system != nil }
 
 	@ObservationIgnored private let sessions: SessionManager
 	@ObservationIgnored private var system: SystemCalls?
@@ -67,6 +70,7 @@ final class CallManager {
 		sessions.onSessionCreated = { [weak self] in self?.observeInvites($0) }
 		sessions.sessions.values.forEach(observeInvites)
 		sessions.onRemove = { [weak self] in await self?.endAll(of: $0) }
+		pictureInPicture.onRestore = { [weak self] in self?.isExpanded = true }
 		#if DEBUG
 		guard ProcessInfo.processInfo.environment["XCTestBundlePath"] == nil else {
 			return
@@ -140,6 +144,7 @@ final class CallManager {
 		audio.start(isControlledBySystem: active?.usesSystem == true, prefersSpeaker: call.localMedia.camera)
 		observation?.cancel()
 		observation = Task { [weak self] in await self?.observe(call) }
+		pictureInPicture.start(call)
 		Task { await call.join() }
 	}
 
@@ -273,6 +278,7 @@ final class CallManager {
 	private func finishAudio() {
 		isExpanded = false
 		publisher = nil
+		pictureInPicture.stop()
 		audio.stop()
 	}
 

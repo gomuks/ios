@@ -22,8 +22,10 @@ struct GomuksApp: App {
 					LoginView()
 				}
 			}
+			.modifier(CallInterface())
 			.background(WindowTint(colors: sessions.current?.preferences.colors(.themeAccent) ?? ThemeColors()))
 			.environment(sessions)
+			.environment(delegate.calls)
 			.onOpenURL { sessions.current?.open($0) }
 		}
 		.onChange(of: scenePhase, initial: true) { _, phase in

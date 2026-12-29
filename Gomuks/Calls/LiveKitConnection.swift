@@ -24,6 +24,7 @@ final class LiveKitConnection: NSObject, MediaConnection {
 	private var screenShare: LocalTrackPublication?
 	#if DEBUG && targetEnvironment(simulator)
 	private var testPattern: TestPattern?
+	private var testTone: TestTone?
 	#endif
 
 	init(options: MediaConnectionOptions) {
@@ -61,6 +62,7 @@ final class LiveKitConnection: NSObject, MediaConnection {
 	func disconnect() async {
 		#if DEBUG && targetEnvironment(simulator)
 		testPattern?.stop()
+		testTone?.stop()
 		#endif
 		await room.disconnect()
 		if let gate, AudioManager.shared.capturePostProcessingDelegate === gate {
@@ -137,8 +139,23 @@ final class LiveKitConnection: NSObject, MediaConnection {
 		if enabled, !(await AVAudioApplication.requestRecordPermission()) {
 			throw MediaPermissionError.microphone
 		}
+		if enabled {
+			try prepareMicrophone()
+		}
 		try await room.localParticipant.setMicrophone(enabled: enabled)
 		try checkEncryption(of: .microphone)
+	}
+
+	private func prepareMicrophone() throws {
+		#if DEBUG && targetEnvironment(simulator)
+		if testTone == nil, TestTone.isEnabled {
+			testTone = try TestTone()
+		}
+		#else
+		guard AVAudioSession.sharedInstance().isInputAvailable else {
+			throw MediaPermissionError.noMicrophone
+		}
+		#endif
 	}
 
 	func setCamera(enabled: Bool) async throws {
@@ -240,12 +257,13 @@ extension Participant {
 }
 
 enum MediaPermissionError: LocalizedError {
-	case camera, microphone
+	case camera, microphone, noMicrophone
 
 	var errorDescription: String? {
 		switch self {
 		case .camera: "Allow camera access for gomuks in the Settings app to use video in calls."
 		case .microphone: "Allow microphone access for gomuks in the Settings app to speak in calls."
+		case .noMicrophone: "There's no microphone connected."
 		}
 	}
 }

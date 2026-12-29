@@ -91,6 +91,48 @@ final class ScreenshotTests: XCTestCase {
 		screenshot("reply-jump")
 	}
 
+	/// Joins a video call, with a test pattern and tone instead of the camera and microphone.
+	/// Set `GOMUKS_CALL_PARTICIPANTS` to wait for others.
+	///
+	/// Microphone access has to be granted with `xcrun simctl privacy booted grant microphone app.gomuks.ios`.
+	func testCall() throws {
+		app.launchEnvironment["GOMUKS_SIMULATE_MICROPHONE"] = "1"
+		app.launch()
+		try openRoom()
+		sleep(1)
+		screenshot("call-room")
+		app.buttons["Call"].tap()
+		app.buttons["Video Call"].tap()
+		let waiting = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Waiting…'")).firstMatch
+		let tiles = app.descendants(matching: .any).matching(identifier: "call-tile")
+		XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 30))
+		if let count = environment["GOMUKS_CALL_PARTICIPANTS"].flatMap(Int.init) {
+			let predicate = NSPredicate { _, _ in tiles.count >= count }
+			expectation(for: predicate, evaluatedWith: nil)
+			waitForExpectations(timeout: 180)
+		} else {
+			XCTAssertTrue(waiting.waitForExistence(timeout: 30))
+		}
+		sleep(8)
+		screenshot("call")
+		app.buttons["Mute"].tap()
+		XCTAssertTrue(app.buttons["Unmute"].waitForExistence(timeout: 5))
+		app.buttons["Minimize call"].tap()
+		XCTAssertTrue(app.buttons["call-bar"].waitForExistence(timeout: 5))
+		sleep(2)
+		screenshot("call-minimized")
+		app.buttons["call-bar"].tap()
+		XCTAssertTrue(app.buttons["Minimize call"].waitForExistence(timeout: 5))
+		app.buttons["Unmute"].tap()
+		sleep(UInt32(environment["GOMUKS_CALL_DURATION"] ?? "") ?? 2)
+		screenshot("call-end")
+		app.buttons["Leave call"].tap()
+		XCTAssertTrue(app.buttons["Minimize call"].waitForNonExistence(timeout: 5))
+		XCTAssertFalse(app.alerts.firstMatch.exists)
+		sleep(3)
+		screenshot("call-left")
+	}
+
 	/// Uses the interactions that are only enabled on Mac in the simulator. Has to be run on an iPad.
 	///
 	/// Keys are only received if the simulator was started with a hardware keyboard, which requires opening Device Hub

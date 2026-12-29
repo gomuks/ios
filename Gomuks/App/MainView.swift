@@ -13,6 +13,7 @@ struct MainView: View {
 	@State private var isSpaceListCollapsed: Bool
 	@AppStorage("collapsed-space-list") private var savedCollapsedState = false
 	@Environment(SessionManager.self) private var sessions
+	@Environment(CallManager.self) private var calls
 
 	private var client: Client { session.client }
 	/// On smaller screens, the system hides the space list or displays it on top of the room.
@@ -84,10 +85,12 @@ struct MainView: View {
 		.sheet(item: $session.panel) { panel in
 			PanelView(root: panel)
 				.modifier(SessionAlert())
+				.modifier(IncomingCallBanner())
 				// Sheets presented from the split view don't inherit these on Macs.
 				.environment(session)
 				.environment(client)
 				.environment(sessions)
+				.environment(calls)
 		}
 		.modifier(SessionAlert(isActive: session.panel == nil))
 	}

@@ -1,4 +1,5 @@
 #if DEBUG && targetEnvironment(simulator)
+import AVFoundation
 import LiveKit
 import UIKit
 
@@ -46,6 +47,36 @@ final class TestPattern {
 		}
 		CVPixelBufferUnlockBaseAddress(buffer, [])
 		capturer?.capture(buffer)
+	}
+}
+
+/// Used in place of the microphone if `GOMUKS_SIMULATE_MICROPHONE` is set. Nothing is played in this mode.
+@MainActor
+final class TestTone {
+	private var task: Task<Void, Never>?
+
+	static var isEnabled: Bool { ProcessInfo.processInfo.environment["GOMUKS_SIMULATE_MICROPHONE"] != nil }
+
+	init() throws {
+		try AudioManager.shared.setManualRenderingMode(true)
+		task = Task {
+			let sampleRate = 48000.0
+			let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)
+			while !Task.isCancelled {
+				if let format, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800) {
+					buffer.frameLength = 4800
+					for frame in 0..<4800 {
+						buffer.floatChannelData?[0][frame] = Float(sin(Double(frame) * 440 * 2 * .pi / sampleRate) * 0.3)
+					}
+					AudioManager.shared.mixer.capture(appAudio: buffer)
+				}
+				try? await Task.sleep(for: .milliseconds(100))
+			}
+		}
+	}
+
+	func stop() {
+		task?.cancel()
 	}
 }
 #endif

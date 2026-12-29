@@ -4,6 +4,7 @@ import SwiftUI
 struct RoomRow: View {
 	let room: RoomListEntry
 	@Environment(Session.self) private var session
+	@Environment(\.theme) private var theme
 
 	private struct Style {
 		let avatarSize: Double
@@ -46,6 +47,12 @@ struct RoomRow: View {
 						.fontWeight(room.hasUnreads ? .bold : .medium)
 						.lineLimit(1)
 					Spacer(minLength: 8)
+					if session.store.room(room.roomID)?.rtc?.members.isEmpty == false {
+						Image(systemName: "phone.fill")
+							.font(.footnote)
+							.foregroundStyle(theme.accent)
+							.accessibilityLabel("Ongoing call")
+					}
 					if let timestamp = room.previewTimestamp {
 						Text(Date(timeIntervalSince1970: Double(timestamp) / 1000).listDescription)
 							.font(.footnote)
