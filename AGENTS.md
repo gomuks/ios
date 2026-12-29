@@ -79,6 +79,12 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * Sent messages are shown immediately using placeholders in `RoomStore`, which are replaced by the event from the response
   of the backend. `TimelineItem.id` stays the same, so use it instead of the row ID to identify rows. `MessageFlight`
   animates them from the composer to the timeline.
+* Calls: `CallSession` in GomuksKit handles the state of one call with commands of the backend, which does everything related
+  to Matrix. Media goes through the `MediaConnection` protocol, one for each SFU. `LiveKitConnection` in the app implements
+  it. GomuksKit and the extensions must never depend on LiveKit.
+* `CallManager` owns the current call and the ones that are ringing, for all backends. It keeps their backends connected in
+  the background with `SessionManager.backendsWithCalls`. `SystemCalls` connects it to CallKit and PushKit, which aren't
+  available in simulators and on Macs, where `IncomingCallBanner` is used instead.
 * LaTeX is parsed and laid out by `GomuksKit/Math` using the STIX Two Math font that's included in the system. Formulas
   with unsupported commands are displayed as source code.
 * `CommandInvocation` parses commands the same way as gomuks web, and shares its test data in `Resources/commands`. Commands
@@ -142,6 +148,13 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   default blocks the ones behind it. A temporary Mac Catalyst build of a copy of the project has the same bugs and doesn't
   need a signing identity.
 * Media players can't use the auth cookie, so they need the URL from `playableMediaURL`.
+* LiveKit starts sending tracks before encrypting them, so `EncryptionGate` replaces media with silence and black frames until
+  the encryption is known to work. Everything that's published must go through it, including new types of tracks.
+* `didReceiveIncomingPushWith` must report a call to CallKit right away, whatever the push contains, or the system terminates
+  the app and eventually stops sending pushes. Don't add anything asynchronous or an early return before it.
+* CallKit activates the audio session of calls, so nothing else may change it while `CallAudio.isInUse` is true.
+* Simulators send a test pattern instead of the camera and screen. `GOMUKS_SIMULATE_MICROPHONE` replaces the microphone with
+  a tone, as LiveKit fails without an input device, but nothing is played then.
 * `xcrun simctl push` displays notifications without running the service extension, so changes to it have to be tested
   with real pushes. Notification permission isn't requested when logging in with the UI test environment variables.
 * Keyboard shortcuts in sheets only work while something in the sheet is focused, and never on toolbar buttons. Use

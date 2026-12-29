@@ -105,6 +105,7 @@ final class FileDropTests: XCTestCase {
 		window.rootViewController = UIHostingController(
 			rootView: NavigationStack { RoomView(context: context) }
 				.environment(session).environment(session.client)
+				.environment(CallManager(sessions: SessionManager()))
 		)
 		window.isHidden = false
 		try await Task.sleep(for: .seconds(1))

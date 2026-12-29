@@ -16,7 +16,9 @@ Features that are missing from the app, roughly in order of importance within ea
 * [ ] Choosing the link type when sharing: `matrix.to` or `matrix:`, and room ID or alias.
 
 ### Calls and widgets
-* [ ] Element Call and other widgets. Web embeds them as web pages, so this needs either web views or a native client.
+* [ ] Widgets. Web embeds them as web pages, so this needs web views.
+* [ ] Sharing screens other than the app itself before iOS 27, which needs a broadcast extension.
+* [ ] More than one call at a time, and putting calls on hold.
 
 ### Account and settings
 * [ ] First-time setup: logging into Matrix, verifying, and resetting encryption.

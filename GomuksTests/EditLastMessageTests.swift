@@ -66,6 +66,7 @@ final class EditLastMessageTests: XCTestCase {
 		window = UIWindow(windowScene: UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first!)
 		window.rootViewController = UIHostingController(
 			rootView: NavigationStack { view }.environment(session).environment(session.client)
+				.environment(CallManager(sessions: SessionManager()))
 		)
 		window.isHidden = false
 		try await Task.sleep(for: .seconds(1))
