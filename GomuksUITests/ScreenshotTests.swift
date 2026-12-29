@@ -96,6 +96,9 @@ final class ScreenshotTests: XCTestCase {
 	///
 	/// Microphone access has to be granted with `xcrun simctl privacy booted grant microphone app.gomuks.ios`.
 	func testCall() throws {
+		if UIDevice.current.userInterfaceIdiom == .pad {
+			XCUIDevice.shared.orientation = .landscapeLeft
+		}
 		app.launchEnvironment["GOMUKS_SIMULATE_MICROPHONE"] = "1"
 		app.launch()
 		try openRoom()

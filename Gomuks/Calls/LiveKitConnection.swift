@@ -16,7 +16,7 @@ final class LiveKitConnection: NSObject, MediaConnection {
 	var onScreenShareEnd: (() -> Void)?
 
 	private let options: MediaConnectionOptions
-	private let room = Room()
+	let room = Room()
 	private let keyProvider: BaseKeyProvider?
 	private let gate: EncryptionGate?
 	private var videoGates: [Track.Source: VideoEncryptionGate] = [:]

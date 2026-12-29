@@ -53,6 +53,7 @@ final class TestPattern {
 /// Used in place of the microphone if `GOMUKS_SIMULATE_MICROPHONE` is set. Nothing is played in this mode.
 @MainActor
 final class TestTone {
+	nonisolated static let frequency = 440.0
 	private var task: Task<Void, Never>?
 
 	static var isEnabled: Bool { ProcessInfo.processInfo.environment["GOMUKS_SIMULATE_MICROPHONE"] != nil }
@@ -66,7 +67,7 @@ final class TestTone {
 				if let format, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800) {
 					buffer.frameLength = 4800
 					for frame in 0..<4800 {
-						buffer.floatChannelData?[0][frame] = Float(sin(Double(frame) * 440 * 2 * .pi / sampleRate) * 0.3)
+						buffer.floatChannelData?[0][frame] = Float(sin(Double(frame) * Self.frequency * 2 * .pi / sampleRate) * 0.3)
 					}
 					AudioManager.shared.mixer.capture(appAudio: buffer)
 				}
