@@ -231,8 +231,29 @@ struct StoreTests {
 		]]])
 		#expect(room.receipts(for: ["$1", "$5"]).isEmpty)
 		let old = try #require(Event(event(1, "a", ["timeline_rowid": -2])))
-		room.applyPagination(events: [old], related: [], receipts: Receipt.parseMap(receipts("$1")), reset: false)
+		room.applyPagination(events: [old], related: [], receipts: Receipt.parseMap(receipts("$1")))
 		#expect(room.receipts(for: ["$1", "$5"]).map(\.eventID) == ["$1"])
+	}
+
+	@Test func keepsEventsSyncedDuringTimelineReset() throws {
+		sync(["rooms": ["!a": [
+			"meta": meta("!a", name: "A", timestamp: 1), "events": [event(1, "a"), event(2, "b")],
+			"timeline": timeline([1: 1, 2: 2]), "receipts": receipts("$2"),
+		]]])
+		let room = try #require(store.rooms["!a"])
+		let oldRows = room.rows
+		sync(["rooms": ["!a": [
+			"events": [event(3, "c"), event(4, "d")], "timeline": timeline([3: 3, 4: 4]), "receipts": receipts("$4"),
+		]]])
+		let loaded = try [(3, -2), (2, -3)].map { rowID, position in
+			try #require(Event(event(rowID, "new", ["timeline_rowid": .int(position)])))
+		}
+		room.resetTimeline(
+			replacing: oldRows, events: loaded, related: [], receipts: Receipt.parseMap(receipts("$2"))
+		)
+		#expect(room.timeline.map(\.rowID) == [2, 3, 4])
+		#expect(room.timeline.map(\.timelineRowID) == [-3, -2, 4])
+		#expect(room.receipts(for: ["$2", "$3", "$4"]).map(\.eventID) == ["$4"])
 	}
 
 	@Test func movesReceiptsPastUnsentEvents() throws {

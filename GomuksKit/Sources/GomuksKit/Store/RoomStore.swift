@@ -265,17 +265,24 @@ public final class RoomStore: Identifiable {
 		apply(sync.receipts)
 	}
 
-	func applyPagination(events: [Event], related: [Event], receipts: [String: [Receipt]], reset: Bool) {
+	func applyPagination(events: [Event], related: [Event], receipts: [String: [Receipt]]) {
 		store(related.filter { eventsByRowID[$0.rowID] == nil } + events)
-		let newRows = events.reversed().map { TimelineRow(timelineRowID: $0.timelineRowID, eventRowID: $0.rowID) }
-		if reset {
-			rows = newRows
-			clearReceipts()
-		} else {
-			rows = newRows + rows
-		}
+		rows = events.reversed().map { TimelineRow(timelineRowID: $0.timelineRowID, eventRowID: $0.rowID) } + rows
 		rebuildTimeline()
 		apply(receipts)
+	}
+
+	/// Replaces the given old rows with new history. Rows that were synced while loading the history are kept.
+	func resetTimeline(
+		replacing oldRows: [TimelineRow], events: [Event], related: [Event], receipts: [String: [Receipt]]
+	) {
+		let replaced = Set(oldRows.map(\.eventRowID) + events.map(\.rowID))
+		rows.removeAll { replaced.contains($0.eventRowID) }
+		let newEventIDs = Set(rows.compactMap { eventsByRowID[$0.eventRowID]?.eventID })
+		let newReceipts = receiptsByEvent.filter { newEventIDs.contains($0.key) }
+		clearReceipts()
+		applyPagination(events: events, related: related, receipts: receipts)
+		apply(newReceipts)
 	}
 
 	func apply(_ event: Event, pending: Bool = false, viewRedacted: Bool = false) {

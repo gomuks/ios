@@ -447,12 +447,17 @@ public final class Client {
 		}
 	}
 
-	private func fetchRoomState(_ room: RoomStore, includeMembers: Bool) async throws {
+	/// Makes the backend fetch the entire state from the homeserver again.
+	public func resyncRoomState(_ room: RoomStore) async throws {
+		try await fetchRoomState(room, includeMembers: true, refetch: true)
+	}
+
+	private func fetchRoomState(_ room: RoomStore, includeMembers: Bool, refetch: Bool = false) async throws {
 		let response = try await request("get_room_state", [
 			"room_id": .string(room.roomID),
 			"include_members": .bool(includeMembers),
 			"fetch_members": .bool(includeMembers && !room.meta.hasMemberList),
-			"refetch": false,
+			"refetch": .bool(refetch),
 		])
 		room.applyFullState(await Self.parseEvents(response), includesMembers: includeMembers)
 		if includeMembers {
@@ -467,21 +472,40 @@ public final class Client {
 		room.isPaginating = true
 		defer { room.isPaginating = false }
 		let oldest = room.rows.first?.timelineRowID
-		let response = try await request("paginate", [
-			"room_id": .string(room.roomID),
-			"max_timeline_id": .int(Int64(oldest ?? 0)),
-			"limit": room.rows.count < 100 ? 50 : 100,
-			"reset": false,
-		])
-		let events = await Self.parseEvents(response["events"])
-		let related = await Self.parseEvents(response["related_events"])
+		let (events, related, receipts, hasMore) = try await paginate(
+			room, before: oldest ?? 0, limit: room.rows.count < 100 ? 50 : 100
+		)
 		guard room.rows.first?.timelineRowID == oldest else {
 			// The timeline was reset while loading, so this data doesn't connect to it anymore.
 			return
 		}
-		room.hasMoreHistory = response["has_more"]?.bool ?? false
-		room.applyPagination(
-			events: events, related: related, receipts: Receipt.parseMap(response["receipts"]), reset: false
+		room.hasMoreHistory = hasMore
+		room.applyPagination(events: events, related: related, receipts: receipts)
+	}
+
+	/// Makes the backend forget the timeline of the room and load it from the homeserver again.
+	public func resetTimeline(_ room: RoomStore) async throws {
+		guard !room.isPaginating else {
+			throw BackendError.command("Messages are already being loaded")
+		}
+		room.isPaginating = true
+		defer { room.isPaginating = false }
+		let oldRows = room.rows
+		let (events, related, receipts, hasMore) = try await paginate(room, before: 0, limit: 50, reset: true)
+		room.hasMoreHistory = hasMore
+		room.resetTimeline(replacing: oldRows, events: events, related: related, receipts: receipts)
+	}
+
+	private func paginate(
+		_ room: RoomStore, before rowID: TimelineRowID, limit: Int, reset: Bool = false
+	) async throws -> (events: [Event], related: [Event], receipts: [String: [Receipt]], hasMore: Bool) {
+		let response = try await request("paginate", [
+			"room_id": .string(room.roomID), "max_timeline_id": .int(Int64(rowID)), "limit": .int(Int64(limit)),
+			"reset": .bool(reset),
+		])
+		return (
+			await Self.parseEvents(response["events"]), await Self.parseEvents(response["related_events"]),
+			Receipt.parseMap(response["receipts"]), response["has_more"]?.bool ?? false
 		)
 	}
 
@@ -1362,7 +1386,8 @@ enum DebugWriteGuard {
 	]
 
 	static func check(_ command: String, _ data: JSONValue) throws {
-		guard let allowedRoom, !command.hasPrefix("get_"), !readOnlyCommands.contains(command) else {
+		let isReadOnly = (command.hasPrefix("get_") || readOnlyCommands.contains(command)) && data["reset"] != true
+		guard let allowedRoom, !isReadOnly else {
 			return
 		}
 		guard data["room_id"]?.string == allowedRoom else {
