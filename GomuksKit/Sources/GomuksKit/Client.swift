@@ -232,6 +232,9 @@ public final class Client {
 			for (roomID, room) in sync.rooms where room.rtc != nil {
 				callChanged(in: roomID)
 			}
+			if let activeCall, sync.leftRooms.contains(activeCall.roomID) {
+				activeCall.roomLeft()
+			}
 			if sync.isCatchup {
 				// Catchups only contain the preview of each room, not other state that has changed.
 				arePacksOutdated = true
@@ -242,6 +245,10 @@ public final class Client {
 		case .initComplete:
 			store.publishRoomListNow()
 			isInitialized = true
+			// Left rooms aren't listed if the state was cleared when reconnecting.
+			if let activeCall, store.rooms[activeCall.roomID] == nil {
+				activeCall.roomLeft()
+			}
 			// Packs aren't cached, and their rooms may not have been synced yet when the subscriptions are received.
 			loadSubscribedPacks()
 			loadCommands()

@@ -232,6 +232,11 @@ public final class CallSession: Identifiable {
 		updateParticipants()
 	}
 
+	/// Rooms are removed from the store when leaving them, so there's no update with the user's membership missing.
+	func roomLeft() {
+		endInBackground(.removed)
+	}
+
 	private func endInBackground(_ reason: EndReason) {
 		Task { await end(reason) }
 	}

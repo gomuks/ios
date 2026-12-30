@@ -271,6 +271,27 @@ final class CallTests {
 		await cleanUp()
 	}
 
+	@Test(arguments: [false, true]) func endsWhenRoomIsLeft(whileDisconnected: Bool) async throws {
+		let call = try await start()
+		await call.join()
+		await sync(rtc([member("own"), member("a")]))
+		try await wait { call.others.count == 1 && call.state == .connected }
+		if whileDisconnected {
+			await backend.setInitialEvents([
+				("run_id", ["run_id": "other", "listener_id": 6]), ("sync_complete", ["clear_state": true]),
+				("init_complete", .object([:])),
+			])
+			client.reconnect()
+		} else {
+			await backend.emit("sync_complete", ["left_rooms": ["!a"]])
+		}
+		try await wait { call.isEnded && connections[0].isDisconnected }
+		#expect(call.state == .ended(.removed))
+		#expect(client.store.rooms["!a"] == nil)
+		try await wait { await backend.requests.last?.command == "rtc_leave" }
+		await cleanUp()
+	}
+
 	@Test func endsDirectCalls() async throws {
 		let call = try await start(isDirect: true)
 		await call.join()
