@@ -17,7 +17,6 @@ Features that are missing from the app, roughly in order of importance within ea
 
 ### Calls and widgets
 * [ ] Widgets. Web embeds them as web pages, so this needs web views.
-* [ ] Sharing screens other than the app itself before iOS 27, which needs a broadcast extension.
 * [ ] More than one call at a time, and putting calls on hold.
 
 ### Account and settings
