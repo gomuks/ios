@@ -45,7 +45,7 @@ public final class Client {
 	}
 	/// Called when the call in a room changes, including when others join it or stop inviting the user.
 	@ObservationIgnored public var onCallChange: ((RoomStore) -> Void)?
-	/// Whether the backend has the commands for joining calls.
+	/// Whether the homeserver has the features that the backend needs for calls.
 	public private(set) var supportsCalls = false
 	@ObservationIgnored private var pendingStateRequests: [(roomID: String, type: String, stateKey: String)] = []
 
@@ -243,7 +243,7 @@ public final class Client {
 			// Packs aren't cached, and their rooms may not have been synced yet when the subscriptions are received.
 			loadSubscribedPacks()
 			loadCommands()
-			checkCallSupport()
+			loadServerFeatures()
 			Task { await flushCache() }
 		case .eventsDecrypted(let decrypted):
 			store.applyDecrypted(decrypted)
@@ -631,6 +631,16 @@ public final class Client {
 				store.commands = definitions.compactMap { BotCommand($0, source: BotCommand.gomuksSource) }
 			} catch {
 				log.error("Failed to load command definitions: \(error)")
+			}
+		}
+	}
+
+	private func loadServerFeatures() {
+		Task {
+			do {
+				supportsCalls = ServerVersions(try await request("get_versions")).supportsCalls
+			} catch {
+				log.error("Failed to load server versions: \(error)")
 			}
 		}
 	}
@@ -1221,13 +1231,6 @@ public final class Client {
 			activeCall.update(room.rtc)
 		}
 		onCallChange?(room)
-	}
-
-	private func checkCallSupport() {
-		Task {
-			// Leaving a call that doesn't exist does nothing, but fails if the backend doesn't have the command.
-			supportsCalls = (try? await leaveCall("")) != nil
-		}
 	}
 
 	private func startCallPings() {

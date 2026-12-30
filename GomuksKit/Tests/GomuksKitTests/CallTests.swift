@@ -109,6 +109,26 @@ final class CallTests {
 		await cleanUp()
 	}
 
+	@Test func allowsCallsIfHomeserverSupportsThem() async throws {
+		_ = try await start()
+		let room = try #require(client.store.rooms["!a"])
+		await sync(rtc([]))
+		try await wait { room.rtc?.isSlotOpen == true && client.canCall(in: room) }
+		await cleanUp()
+	}
+
+	@Test(arguments: [
+		([:], false),
+		(["org.matrix.msc4354": true, "org.matrix.msc4140": true, "org.matrix.msc4143": true], true),
+		(["org.matrix.msc4354": true, "org.matrix.msc4140.stable": true, "org.matrix.msc4143.stable": true], true),
+		(["org.matrix.msc4354": false, "org.matrix.msc4140": true, "org.matrix.msc4143": true], false),
+		(["org.matrix.msc4354": true, "org.matrix.msc4143": true], false),
+		(["org.matrix.msc4354": true, "org.matrix.msc4140": true], false),
+	] as [([String: JSONValue], Bool)])
+	func checksServerFeatures(_ features: [String: JSONValue], _ expected: Bool) {
+		#expect(ServerVersions(["unstable_features": .object(features)]).supportsCalls == expected)
+	}
+
 	@Test func joinsWithStreamPositionAndWaitsForKey() async throws {
 		let call = try await start()
 		await call.join()
@@ -428,6 +448,10 @@ private actor CallBackend: BackendConnection {
 				throw BackendError.command("the call has ended")
 			}
 			return ["keys": .array(resumedKeys)]
+		case "get_versions":
+			return ["unstable_features": [
+				"org.matrix.msc4354": true, "org.matrix.msc4140": true, "org.matrix.msc4143": true,
+			]]
 		case "rtc_subscribe":
 			return ["jwt": .string("token for \(data["transport"]?["url"]?.string ?? "")")]
 		default:
