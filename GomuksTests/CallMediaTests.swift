@@ -138,6 +138,42 @@ final class CallMediaTests: XCTestCase {
 		XCTAssertEqual(watcher.patternFrames, 0)
 	}
 
+	/// LiveKit replaces all publications when it reconnects this way.
+	func testStopsMediaAfterFullReconnect() async throws {
+		let call = FakeCall()
+		let media = GomuksKit.LocalMedia(microphone: true, camera: true, screen: true)
+		let alice = try await addUser("alice", to: call, sfu: servers[0], media: media)
+		let bob = try await addUser("bob", to: call, sfu: servers[0], media: GomuksKit.LocalMedia())
+		func received() -> ParticipantMedia? { bob.session.others.first?.media }
+		func isSendingAll() -> Bool {
+			received().map { $0.camera != nil && $0.screen != nil && !$0.isMuted } == true
+		}
+		try await wait("Alice isn't sending everything") { isSendingAll() }
+		let room = try XCTUnwrap(alice.connections().first?.room)
+		let publications = Set(room.localParticipant.trackPublications.keys)
+		try await room.debug_simulate(scenario: .fullReconnect)
+		try await wait("Alice didn't reconnect") {
+			room.localParticipant.trackPublications.count == 3
+				&& publications.isDisjoint(with: room.localParticipant.trackPublications.keys) && isSendingAll()
+		}
+		alice.session.setScreenShare(false)
+		try await wait("Screen is still shared") { received()?.screen == nil }
+		XCTAssertEqual(room.localParticipant.trackPublications.count, 2)
+
+		alice.session.setScreenShare(true)
+		try await wait("Screen isn't shared again") { isSendingAll() }
+		try await room.debug_simulate(scenario: .fullReconnect)
+		alice.session.setScreenShare(false)
+		alice.session.setCamera(false)
+		alice.session.setMicrophone(false)
+		try await Task.sleep(for: .seconds(5))
+		for publication in room.localParticipant.trackPublications.values {
+			XCTAssertTrue(publication.isMuted, "\(publication.source) is still being sent")
+		}
+		XCTAssertNil(received()?.camera)
+		XCTAssertNil(received()?.screen)
+	}
+
 	/// Someone who isn't in the call receives everything without decrypting it.
 	func testNothingIsSentUnencrypted() async throws {
 		let call = FakeCall()

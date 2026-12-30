@@ -21,7 +21,9 @@ final class LiveKitConnection: NSObject, MediaConnection {
 	private let gate: EncryptionGate?
 	private var videoGates: [Track.Source: VideoEncryptionGate] = [:]
 	private var identities: Set<String> = []
-	private var screenShare: LocalTrackPublication?
+	/// What the user wants to send. LiveKit replaces the publications of these when it reconnects fully, and there are
+	/// none until that's done, so stopping has to use the tracks.
+	private var localTracks: [Track.Source: LocalTrack] = [:]
 	#if DEBUG && targetEnvironment(simulator)
 	private var testPatterns: [Track.Source: TestPattern] = [:]
 	private var testTone: TestTone?
@@ -136,13 +138,21 @@ final class LiveKitConnection: NSObject, MediaConnection {
 	private static let cameraOptions = CameraCaptureOptions(position: .front)
 
 	func setMicrophone(enabled: Bool) async throws {
-		if enabled, !(await AVAudioApplication.requestRecordPermission()) {
+		guard enabled else {
+			try await localTracks[.microphone]?.mute()
+			return
+		}
+		guard await AVAudioApplication.requestRecordPermission() else {
 			throw MediaPermissionError.microphone
 		}
-		if enabled {
-			try prepareMicrophone()
+		try prepareMicrophone()
+		if let track = publishedTrack(.microphone) {
+			try await track.unmute()
+		} else {
+			let track = await LocalAudioTrack.createTrack()
+			localTracks[.microphone] = track
+			_ = try await room.localParticipant.publish(audioTrack: track)
 		}
-		try await room.localParticipant.setMicrophone(enabled: enabled)
 		try checkEncryption(of: .microphone)
 	}
 
@@ -159,15 +169,28 @@ final class LiveKitConnection: NSObject, MediaConnection {
 	}
 
 	func setCamera(enabled: Bool) async throws {
-		if !enabled || room.localParticipant.publication(of: .camera) != nil {
-			try await room.localParticipant.setCamera(enabled: enabled)
+		guard enabled else {
+			try await localTracks[.camera]?.mute()
+			return
+		}
+		if let track = publishedTrack(.camera) {
+			try await track.unmute()
 		} else {
 			let track = try await makeCameraTrack()
 			track.capturer.processor = videoGate(for: .camera)
+			localTracks[.camera] = track
 			_ = try await room.localParticipant.publish(videoTrack: track)
 			allowMultitasking(track)
-			try checkEncryption(of: .camera)
 		}
+		try checkEncryption(of: .camera)
+	}
+
+	private func publishedTrack(_ source: Track.Source) -> LocalTrack? {
+		localTracks[source].flatMap { publication(of: $0) == nil ? nil : $0 }
+	}
+
+	private func publication(of track: LocalTrack) -> LocalTrackPublication? {
+		room.localParticipant.trackPublications.values.first { $0.track === track } as? LocalTrackPublication
 	}
 
 	private func makeCameraTrack() async throws -> LocalVideoTrack {
@@ -203,22 +226,29 @@ final class LiveKitConnection: NSObject, MediaConnection {
 	}
 
 	func setScreenShare(enabled: Bool) async throws {
-		if let screenShare {
-			self.screenShare = nil
-			try await room.localParticipant.unpublish(publication: screenShare)
+		if let track = localTracks.removeValue(forKey: .screenShareVideo) {
+			try await stop(track)
 		}
 		guard enabled else {
 			return
 		}
 		let track = await makeScreenTrack()
 		track.capturer.processor = videoGate(for: .screenShareVideo)
+		localTracks[.screenShareVideo] = track
 		do {
-			screenShare = try await room.localParticipant.publish(videoTrack: track)
+			_ = try await room.localParticipant.publish(videoTrack: track)
 		} catch let error as LiveKitError where error.type == .cancelled {
 			throw CancellationError()
 		}
 		try checkEncryption(of: .screenShareVideo)
 		track.capturer.add(delegate: self)
+	}
+
+	private func stop(_ track: LocalTrack) async throws {
+		try? await track.stop()
+		if let publication = publication(of: track) {
+			try await room.localParticipant.unpublish(publication: publication)
+		}
 	}
 
 	private func makeScreenTrack() async -> LocalVideoTrack {
@@ -235,13 +265,21 @@ final class LiveKitConnection: NSObject, MediaConnection {
 		#endif
 	}
 
-	private func screenCaptureStopped() {
-		guard let publication = screenShare else {
+	private func screenCaptureStopped(_ capturer: VideoCapturer) {
+		guard let track = localTracks[.screenShareVideo] as? LocalVideoTrack, track.capturer === capturer else {
 			return
 		}
-		screenShare = nil
+		localTracks[.screenShareVideo] = nil
 		onScreenShareEnd?()
-		Task { try? await room.localParticipant.unpublish(publication: publication) }
+		Task { try? await stop(track) }
+	}
+
+	/// Tracks that were stopped or replaced while LiveKit was publishing them again must not stay published.
+	private func trackPublished(_ publication: LocalTrackPublication) {
+		if publication.track !== localTracks[publication.source] {
+			Task { try? await room.localParticipant.unpublish(publication: publication) }
+		}
+		publishMediaChange()
 	}
 
 	private func videoGate(for source: Track.Source) -> VideoEncryptionGate? {
@@ -284,7 +322,7 @@ enum MediaPermissionError: LocalizedError {
 extension LiveKitConnection: VideoCapturerDelegate {
 	nonisolated func capturer(_ capturer: VideoCapturer, didUpdate state: VideoCapturer.CapturerState) {
 		if state == .stopped {
-			Task { @MainActor in screenCaptureStopped() }
+			Task { @MainActor in screenCaptureStopped(capturer) }
 		}
 	}
 }
@@ -336,7 +374,7 @@ extension LiveKitConnection: RoomDelegate {
 	nonisolated func room(
 		_ room: Room, participant: LocalParticipant, didPublishTrack publication: LocalTrackPublication
 	) {
-		mediaChanged()
+		Task { @MainActor in trackPublished(publication) }
 	}
 
 	nonisolated func room(_ room: Room, participantDidConnect participant: RemoteParticipant) { participantsChanged() }
