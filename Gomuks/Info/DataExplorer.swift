@@ -4,27 +4,88 @@ import SwiftUI
 struct RoomStateView: View {
 	let room: RoomStore
 	@Environment(Session.self) private var session
+	@State private var isLoadingState = false
+	@State private var isResettingTimeline = false
 
 	var body: some View {
 		let state = room.allState()
-		List(state.keys.sorted(), id: \.self) { type in
-			let keys = (state[type] ?? [:]).keys.sorted()
-			if keys.count == 1 {
-				NavigationLink(value: panel(type, keys[0])) { row(type, keys[0]) }
-			} else {
-				DisclosureGroup {
-					ForEach(keys, id: \.self) { key in
-						NavigationLink(value: panel(type, key)) { Text(key.isEmpty ? "(empty)" : key) }
-					}
-				} label: {
-					Text(type).badge(keys.count)
+		List {
+			Section {
+				actionButton(
+					loadTitle, systemImage: "arrow.trianglehead.2.clockwise", isRunning: $isLoadingState, action: loadState
+				)
+				actionButton(
+					"Reset timeline", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90",
+					isRunning: $isResettingTimeline
+				) {
+					try await session.client.resetTimeline(room)
+				}
+				.disabled(room.isPaginating)
+			}
+			Section {
+				ForEach(state.keys.sorted(), id: \.self) { type in
+					typeRow(type, keys: (state[type] ?? [:]).keys.sorted())
 				}
 			}
+			.font(.footnote.monospaced())
 		}
-		.font(.footnote.monospaced())
 		.navigationTitle("Room state")
 		.toolbar { NewEventButton(destination: .state(room)) }
 		.task { session.perform { try await session.client.loadRoomState(room) } }
+	}
+
+	private var loadTitle: String {
+		if !room.isStateLoaded {
+			"Load room state and members"
+		} else if !room.hasFullMemberList {
+			"Load room members"
+		} else {
+			"Resync full room state"
+		}
+	}
+
+	private func loadState() async throws {
+		if room.isStateLoaded, room.hasFullMemberList {
+			try await session.client.resyncRoomState(room)
+		} else {
+			try await session.client.loadMembers(room)
+		}
+	}
+
+	private func actionButton(
+		_ title: String, systemImage: String, isRunning: Binding<Bool>, action: @escaping @MainActor () async throws -> Void
+	) -> some View {
+		Button {
+			isRunning.wrappedValue = true
+			session.perform {
+				defer { isRunning.wrappedValue = false }
+				try await action()
+			}
+		} label: {
+			HStack {
+				Label(title, systemImage: systemImage)
+				if isRunning.wrappedValue {
+					Spacer()
+					ProgressView()
+				}
+			}
+		}
+		.disabled(isRunning.wrappedValue)
+	}
+
+	@ViewBuilder
+	private func typeRow(_ type: String, keys: [String]) -> some View {
+		if keys.count == 1 {
+			NavigationLink(value: panel(type, keys[0])) { row(type, keys[0]) }
+		} else {
+			DisclosureGroup {
+				ForEach(keys, id: \.self) { key in
+					NavigationLink(value: panel(type, key)) { Text(key.isEmpty ? "(empty)" : key) }
+				}
+			} label: {
+				Text(type).badge(keys.count)
+			}
+		}
 	}
 
 	private func panel(_ type: String, _ key: String) -> Panel {

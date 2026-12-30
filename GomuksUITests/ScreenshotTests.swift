@@ -1407,6 +1407,27 @@ final class ScreenshotTests: XCTestCase {
 		editEvent(in: "Edit account data", type: type, screenshotName: "room-account-data")
 	}
 
+	func testResyncingRoom() throws {
+		try openRoom()
+		app.buttons["room-header"].firstMatch.tap()
+		openExplorer("Room state")
+		let resync = app.buttons["Resync full room state"]
+		if !resync.exists {
+			app.buttons["Load room members"].tap()
+			XCTAssertTrue(resync.waitForExistence(timeout: 30))
+		}
+		screenshot("room-state-actions")
+		for button in [resync, app.buttons["Reset timeline"]] {
+			button.tap()
+			wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: button)], timeout: 60)
+			XCTAssertFalse(app.alerts.firstMatch.exists)
+		}
+		app.navigationBars["Room state"].buttons.element(boundBy: app.navigationBars["Room state"].buttons.count - 1).tap()
+		XCTAssertTrue(app.collectionViews["timeline"].otherElements["event"].firstMatch.waitForExistence(timeout: 10))
+		sleep(2)
+		screenshot("timeline-after-reset")
+	}
+
 	/// Nothing is actually saved, as `GOMUKS_WRITE_ROOM` blocks it.
 	func testAccountDataExplorer() throws {
 		try XCTSkipUnless(environment["GOMUKS_WRITE_ROOM"] != nil, "Changing account data isn't blocked")
