@@ -61,12 +61,18 @@ final class CallManager {
 	@ObservationIgnored private var answering: (id: UUID, backendID: BackendID, task: Task<Void, Never>)?
 	/// Calls that shouldn't ring again, for example because they were declined.
 	@ObservationIgnored private var handled: Set<UUID> = []
+	/// Calls whose invite would be in the state of the room if they were still ringing.
+	///
+	/// Others were received in a push, but the connection to the backend may be behind it.
+	@ObservationIgnored private var synced: Set<UUID> = []
+	@ObservationIgnored private let syncTimeout: Duration
 	/// How many requests are still being sent for ended calls.
 	@ObservationIgnored private var leaving: [BackendID: Int] = [:]
 	@ObservationIgnored private var observation: Task<Void, Never>?
 
-	init(sessions: SessionManager) {
+	init(sessions: SessionManager, syncTimeout: Duration = .seconds(3)) {
 		self.sessions = sessions
+		self.syncTimeout = syncTimeout
 		sessions.onSessionCreated = { [weak self] in self?.observeInvites($0) }
 		sessions.sessions.values.forEach(observeInvites)
 		sessions.onRemove = { [weak self] in await self?.endAll(of: $0) }
@@ -373,7 +379,11 @@ final class CallManager {
 	}
 
 	private func inviteChanged(in room: RoomStore, of session: Session) {
-		guard let invite = room.rtc?.invite, invite.rings, !session.store.mutedRooms.contains(room.roomID) else {
+		guard let invite = room.rtc?.invite else {
+			return
+		}
+		synced.insert(IncomingCall.id(backendID: session.id, inviteID: invite.eventID))
+		guard invite.rings, !session.store.mutedRooms.contains(room.roomID) else {
 			return
 		}
 		let isAllowed = sessions.backend(session.id)?.allowsNotifications == true
@@ -386,7 +396,7 @@ final class CallManager {
 	}
 
 	/// Pushes must always be reported to the system, even if the call can't be answered.
-	private func ring(_ call: IncomingCall, isPush: Bool, completion: @escaping () -> Void = {}) {
+	func ring(_ call: IncomingCall, isPush: Bool, completion: @escaping () -> Void = {}) {
 		let isKnown = incoming.contains { $0.id == call.id } || answering?.id == call.id || active?.call.id == call.id
 		let isOver = call.expiresAt < .now || handled.contains(call.id)
 		guard isPush || (!isKnown && !isOver) else {
@@ -394,6 +404,7 @@ final class CallManager {
 		}
 		if !isKnown, !isOver {
 			incoming.append(call)
+			waitForSync(of: call)
 			updateConnections()
 			Task { await stopWhenOver(call) }
 		}
@@ -411,6 +422,45 @@ final class CallManager {
 		}
 	}
 
+	private func waitForSync(of call: IncomingCall) {
+		let client = sessions.sessions[call.room.backendID]?.client
+		guard let client, client.status == .connected || client.status == .connecting else {
+			// Connections that are started after the push can't be behind it.
+			synced.insert(call.id)
+			return
+		}
+		Task {
+			try? await Task.sleep(for: syncTimeout)
+			if synced.insert(call.id).inserted, client.status == .connected {
+				client.reconnect()
+			}
+		}
+	}
+
+	private enum InviteState {
+		case unknown
+		case ringing(RoomStore)
+		case over(CXCallEndedReason)
+	}
+
+	private func inviteState(of call: IncomingCall, in client: Client) -> InviteState {
+		guard client.status == .connected, client.isInitialized else {
+			return .unknown
+		}
+		let room = client.store.room(call.room.roomID)
+		if let room, room.rtc?.invite?.eventID == call.inviteID {
+			return .ringing(room)
+		}
+		guard synced.contains(call.id) else {
+			return .unknown
+		}
+		let members = room?.rtc?.members ?? []
+		if members.contains(where: { $0.userID == client.userID }) {
+			return .over(.answeredElsewhere)
+		}
+		return .over(members.isEmpty ? .remoteEnded : .declinedElsewhere)
+	}
+
 	/// There's no push when a call is withdrawn, or answered or declined on another device.
 	private func stopWhenOver(_ call: IncomingCall) async {
 		let session = sessions.session(for: call.room.backendID)
@@ -419,16 +469,9 @@ final class CallManager {
 				stopRinging(call.id, .unanswered)
 				return
 			}
-			if let client = session?.client, client.status == .connected, client.isInitialized {
-				let rtc = client.store.room(call.room.roomID)?.rtc
-				if rtc?.invite?.eventID != call.inviteID {
-					let isAnswered = rtc?.members.contains { $0.userID == client.userID } == true
-					stopRinging(
-						call.id,
-						isAnswered ? .answeredElsewhere : rtc?.members.isEmpty == false ? .declinedElsewhere : .remoteEnded
-					)
-					return
-				}
+			if let client = session?.client, case .over(let reason) = inviteState(of: call, in: client) {
+				stopRinging(call.id, reason)
+				return
 			}
 			try? await Task.sleep(for: .milliseconds(250))
 		}
@@ -483,15 +526,13 @@ final class CallManager {
 		}
 		let task = Task {
 			await endActive()
-			let room = await waitForRoom(incoming.room.roomID, in: session)
+			let state = await waitForInvite(of: incoming, in: session.client)
 			guard !Task.isCancelled else {
 				return
 			}
 			answering = nil
-			guard let room else {
-				system?.reportEnded(id, .failed)
-				updateConnections()
-				message = "Couldn't connect to the backend to answer the call from \(incoming.callerName)."
+			guard case .ringing(let room) = state else {
+				answerFailed(incoming, state)
 				return
 			}
 			let call = makeCall(id: id, in: room, of: session, hasVideo: hasVideo)
@@ -505,14 +546,28 @@ final class CallManager {
 		updateConnections()
 	}
 
-	private func waitForRoom(_ roomID: String, in session: Session) async -> RoomStore? {
+	/// Joining after the caller has given up would start a new call, so the invite must be known to still be active.
+	private func waitForInvite(of call: IncomingCall, in client: Client) async -> InviteState {
 		for _ in 0..<200 where !Task.isCancelled {
-			if let room = session.store.room(roomID) {
-				return room
+			let state = inviteState(of: call, in: client)
+			guard case .unknown = state else {
+				return state
 			}
 			try? await Task.sleep(for: .milliseconds(100))
 		}
-		return nil
+		return .unknown
+	}
+
+	private func answerFailed(_ call: IncomingCall, _ state: InviteState) {
+		let reason = if case .over(let reason) = state { reason } else { CXCallEndedReason.failed }
+		system?.reportEnded(call.id, reason)
+		updateConnections()
+		message = switch reason {
+		case .failed: "Couldn't connect to the backend to answer the call from \(call.callerName)."
+		case .answeredElsewhere: "The call from \(call.callerName) was answered on another device."
+		case .declinedElsewhere: "The call from \(call.callerName) was declined on another device."
+		default: "The call from \(call.callerName) has already ended."
+		}
 	}
 }
 

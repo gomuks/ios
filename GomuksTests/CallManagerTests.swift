@@ -13,15 +13,19 @@ final class CallManagerTests: XCTestCase {
 	private let profile = BackendProfile(
 		id: .random(), location: .remote(server: URL(string: "https://example.com")!), connectionMode: .eager
 	)
+	private let lazyProfile = BackendProfile(
+		id: .random(), location: .remote(server: URL(string: "https://lazy.example.com")!), connectionMode: .lazy
+	)
 	private let backend = RingingBackend()
+	private let lazyBackend = RingingBackend()
 	private lazy var defaults = UserDefaults(suiteName: suite)!
 	private lazy var sessions = SessionManager(
 		registry: registry, defaults: defaults, donations: DonationStore(deleteAll: {}, deleteGroup: { _ in })
-	) { _ in self.backend }
-	private lazy var calls = CallManager(sessions: sessions)
+	) { $0.id == self.lazyProfile.id ? self.lazyBackend : self.backend }
+	private lazy var calls = CallManager(sessions: sessions, syncTimeout: .milliseconds(500))
 
 	override func setUp() async throws {
-		registry.save([profile])
+		registry.save([profile, lazyProfile])
 		XCTAssertNil(calls.active)
 		sessions.scenePhaseChanged(to: .active)
 		try await wait { client?.isInitialized == true && client?.store.room(Self.roomID) != nil }
@@ -31,9 +35,11 @@ final class CallManagerTests: XCTestCase {
 		calls.hangUp()
 		sessions.scenePhaseChanged(to: .background)
 		await client?.reset()
+		await sessions.sessions[lazyProfile.id]?.client.reset()
 		registry.delete()
 		defaults.removePersistentDomain(forName: suite)
 		BackendStorage(profile.id).delete(keepingDevicePreferences: false)
+		BackendStorage(lazyProfile.id).delete(keepingDevicePreferences: false)
 	}
 
 	private var client: Client? { sessions.sessions[profile.id]?.client }
@@ -44,6 +50,13 @@ final class CallManagerTests: XCTestCase {
 		}
 		let isMet = await condition()
 		XCTAssertTrue(isMet, line: line)
+	}
+
+	private func receivePush(_ id: String, from profile: BackendProfile) {
+		calls.ring(CallManager.IncomingCall(
+			room: RoomReference(backendID: profile.id, roomID: Self.roomID), inviteID: id, callerName: "Alice",
+			expiresAt: .now.addingTimeInterval(60)
+		), isPush: true)
 	}
 
 	private func sendInvite(_ id: String?, rings: Bool = true, duration: TimeInterval = 60, members: [JSONValue] = []) async {
@@ -113,6 +126,46 @@ final class CallManagerTests: XCTestCase {
 		try await wait { client?.status == .paused }
 	}
 
+	func testConnectsLazyBackendWhileRinging() async throws {
+		XCTAssertNil(sessions.sessions[lazyProfile.id])
+		receivePush("$withdrawn", from: lazyProfile)
+		XCTAssertEqual(calls.incoming.count, 1)
+		try await wait { calls.incoming.isEmpty }
+		let connections = await lazyBackend.connectionCount
+		XCTAssertEqual(connections, 1)
+		try await wait { sessions.sessions[lazyProfile.id]?.client.status == .paused }
+	}
+
+	func testPushBeforeSyncKeepsRinging() async throws {
+		receivePush("$call", from: profile)
+		try await Task.sleep(for: .milliseconds(300))
+		XCTAssertEqual(calls.incoming.count, 1)
+		await sendInvite("$call")
+		try await Task.sleep(for: .seconds(1))
+		XCTAssertEqual(calls.incoming.count, 1)
+		let connections = await backend.connectionCount
+		XCTAssertEqual(connections, 1)
+		await sendInvite(nil)
+		try await wait { calls.incoming.isEmpty }
+	}
+
+	func testPushWithoutInviteReconnects() async throws {
+		receivePush("$withdrawn", from: profile)
+		try await wait { calls.incoming.isEmpty }
+		let connections = await backend.connectionCount
+		XCTAssertEqual(connections, 2)
+	}
+
+	func testAnsweringWithdrawnCallDoesNotJoin() async throws {
+		receivePush("$withdrawn", from: lazyProfile)
+		calls.answer(try XCTUnwrap(calls.incoming.first).id)
+		try await wait { calls.message != nil }
+		XCTAssertEqual(calls.message, "The call from Alice has already ended.")
+		XCTAssertNil(calls.active)
+		let join = await lazyBackend.requests["rtc_join"]
+		XCTAssertNil(join)
+	}
+
 	func testUnreadablePushDoesNotRing() {
 		var isCompleted = false
 		calls.receivePush(["invalid": true]) { isCompleted = true }
@@ -123,6 +176,7 @@ final class CallManagerTests: XCTestCase {
 
 private actor RingingBackend: BackendConnection {
 	private(set) var requests: [String: JSONValue] = [:]
+	private(set) var connectionCount = 0
 	private var stream: AsyncThrowingStream<StreamMessage, any Error>.Continuation?
 
 	nonisolated var webAddress: URL? { nil }
@@ -146,6 +200,7 @@ private actor RingingBackend: BackendConnection {
 	) -> AsyncThrowingStream<StreamMessage, any Error> {
 		let (stream, continuation) = AsyncThrowingStream.makeStream(of: StreamMessage.self)
 		self.stream = continuation
+		connectionCount += 1
 		emit("run_id", ["run_id": "run", "listener_id": 1])
 		emit("client_state", [
 			"is_initialized": true, "is_logged_in": true, "is_verified": true, "user_id": "@me:example.com",

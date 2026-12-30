@@ -150,6 +150,10 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
 * Media players can't use the auth cookie, so they need the URL from `playableMediaURL`.
 * LiveKit starts sending tracks before encrypting them, so `EncryptionGate` replaces media with silence and black frames until
   the encryption is known to work. Everything that's published must go through it, including new types of tracks.
+* LiveKit unpublishes all tracks and publishes them again when it reconnects fully, and muting by source does nothing in
+  between. Only stop media using the tracks in `LiveKitConnection.localTracks`.
+* Pushes can arrive before the invite has been synced, and `rtc_join` starts a new call if there isn't one. Use
+  `CallManager.inviteState` to find out whether an invite is still active.
 * `didReceiveIncomingPushWith` must report a call to CallKit right away, whatever the push contains, or the system terminates
   the app and eventually stops sending pushes. Don't add anything asynchronous or an early return before it.
 * CallKit activates the audio session of calls, so nothing else may change it while `CallAudio.isInUse` is true.

@@ -117,6 +117,8 @@ public final class Client {
 			return
 		}
 		runTask?.cancel()
+		status = .connecting
+		isInitialized = false
 		runTask = Task { [weak self] in await self?.connectLoop() }
 	}
 

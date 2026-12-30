@@ -30,6 +30,8 @@ final class SessionManager {
 	@ObservationIgnored var backendsWithCalls: Set<BackendID> = [] {
 		didSet {
 			if backendsWithCalls != oldValue {
+				// Lazy backends don't have a session before they're opened.
+				backendsWithCalls.forEach { _ = session(for: $0) }
 				updateConnections()
 			}
 		}
