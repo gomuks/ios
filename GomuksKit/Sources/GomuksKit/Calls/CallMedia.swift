@@ -36,6 +36,27 @@ public struct LocalMedia: Sendable, Equatable {
 	}
 
 	var hasVideo: Bool { camera || screen }
+
+	enum Kind: CaseIterable {
+		case microphone, camera, screen
+	}
+
+	subscript(kind: Kind) -> Bool {
+		get {
+			switch kind {
+			case .microphone: microphone
+			case .camera: camera
+			case .screen: screen
+			}
+		}
+		set {
+			switch kind {
+			case .microphone: microphone = newValue
+			case .camera: camera = newValue
+			case .screen: screen = newValue
+			}
+		}
+	}
 }
 
 public enum MediaConnectionState: Sendable, Equatable {

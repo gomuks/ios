@@ -88,7 +88,9 @@ public final class CallSession: Identifiable {
 	@ObservationIgnored private var keyUses = 0
 	@ObservationIgnored private var sfus: [String: SFU] = [:]
 	@ObservationIgnored private var sentMedia = LocalMedia()
-	@ObservationIgnored private var publishTask: Task<Void, Never>?
+	/// Changing one type of media can take long, for example while choosing what to share, and mustn't delay muting.
+	@ObservationIgnored private var publishTasks: [LocalMedia.Kind: Task<Void, Never>] = [:]
+	@ObservationIgnored private var videoStateTask: Task<Void, Never>?
 	@ObservationIgnored private var sentVideoState: Bool
 	@ObservationIgnored private var timeout: Task<Void, Never>?
 	@ObservationIgnored private var resumeTask: Task<Void, Never>?
@@ -169,7 +171,7 @@ public final class CallSession: Identifiable {
 		}
 		timeout?.cancel()
 		resumeTask?.cancel()
-		publishTask?.cancel()
+		publishTasks.values.forEach { $0.cancel() }
 		participants = []
 		let connections = sfus.values.compactMap(\.connection)
 		sfus.values.forEach { $0.task?.cancel() }
@@ -486,70 +488,80 @@ public final class CallSession: Identifiable {
 		publish()
 	}
 
-	/// The connection for sending media, or nil if it isn't ready or there's no key to encrypt the media with.
+	/// The connection to the user's own SFU.
 	private var publisher: (any MediaConnection)? {
-		guard let joined, state == .connected, let sfu = sfus[joined.url], sfu.isConnected,
-			!joined.isEncrypted || keys.currentIndex(of: ownIdentity) != nil
-		else {
+		guard let joined, let sfu = sfus[joined.url], sfu.isConnected else {
 			return nil
 		}
 		return sfu.connection
 	}
 
-	/// Changes what's being sent one thing at a time until it matches what the user wants.
-	private func publish() {
-		guard publishTask == nil, publisher != nil else {
-			return
-		}
-		publishTask = Task {
-			while !Task.isCancelled, let publisher, sentMedia != localMedia {
-				await publishNextChange(to: publisher)
-			}
-			await updateVideoState()
-			publishTask = nil
-			if !Task.isCancelled, sentMedia != localMedia {
-				publish()
-			}
-		}
+	/// Whether there's a working connection, and a key if the media has to be encrypted.
+	private var canSend: Bool {
+		state == .connected && (joined?.isEncrypted == false || keys.currentIndex(of: ownIdentity) != nil)
 	}
 
-	private func publishNextChange(to connection: any MediaConnection) async {
-		let changes: [(WritableKeyPath<LocalMedia, Bool>, (Bool) async throws -> Void)] = [
-			(\.microphone, connection.setMicrophone), (\.camera, connection.setCamera),
-			(\.screen, connection.setScreenShare),
-		]
-		guard let (media, apply) = changes.first(where: { sentMedia[keyPath: $0.0] != localMedia[keyPath: $0.0] }) else {
-			return
+	/// Media can be stopped at any time, as it may still be sent while reconnecting.
+	private func canChange(_ kind: LocalMedia.Kind) -> Bool {
+		sentMedia[kind] != localMedia[kind] && (canSend || !localMedia[kind])
+	}
+
+	/// Changes what's being sent until it matches what the user wants.
+	private func publish() {
+		for kind in LocalMedia.Kind.allCases where publishTasks[kind] == nil && publisher != nil && canChange(kind) {
+			publishTasks[kind] = Task {
+				while !Task.isCancelled, let publisher, canChange(kind) {
+					await change(kind, on: publisher)
+				}
+				publishTasks[kind] = nil
+				updateVideoState()
+			}
 		}
-		let isEnabled = localMedia[keyPath: media]
+		updateVideoState()
+	}
+
+	private func change(_ kind: LocalMedia.Kind, on connection: any MediaConnection) async {
+		let isEnabled = localMedia[kind]
 		do {
-			try await apply(isEnabled)
+			switch kind {
+			case .microphone: try await connection.setMicrophone(enabled: isEnabled)
+			case .camera: try await connection.setCamera(enabled: isEnabled)
+			case .screen: try await connection.setScreenShare(enabled: isEnabled)
+			}
 			if publisher === connection {
-				sentMedia[keyPath: media] = isEnabled
+				sentMedia[kind] = isEnabled
 			}
 		} catch {
-			guard publisher === connection else {
+			guard publisher === connection, state == .connected || !isEnabled else {
 				// Sending is tried again after reconnecting.
 				return
 			}
 			log.error("Failed to change local media: \(error)")
-			sentMedia[keyPath: media] = false
-			localMedia[keyPath: media] = false
+			sentMedia[kind] = false
+			localMedia[kind] = false
 			if isEnabled, !(error is CancellationError) {
 				mediaError = error.localizedDescription
 			}
 		}
 	}
 
-	private func updateVideoState() async {
-		guard let joined, !isEnded, sentMedia.hasVideo != sentVideoState else {
+	/// Video that's only missing because it's still being started or reconnected doesn't count as turned off.
+	private var hasVideo: Bool { sentMedia.hasVideo || (localMedia.hasVideo && sentVideoState) }
+
+	private func updateVideoState() {
+		guard videoStateTask == nil, let joined else {
 			return
 		}
-		sentVideoState = sentMedia.hasVideo
-		do {
-			try await client.setCallVideo(joined.memberID, sentVideoState)
-		} catch {
-			log.error("Failed to update video state: \(error)")
+		videoStateTask = Task {
+			while !isEnded, hasVideo != sentVideoState {
+				sentVideoState = hasVideo
+				do {
+					try await client.setCallVideo(joined.memberID, sentVideoState)
+				} catch {
+					log.error("Failed to update video state: \(error)")
+				}
+			}
+			videoStateTask = nil
 		}
 	}
 }

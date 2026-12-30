@@ -335,6 +335,40 @@ final class CallTests {
 		await cleanUp()
 	}
 
+	@Test func mutesWhileOtherChangesAreWaiting() async throws {
+		let call = try await start()
+		await call.join()
+		await backend.emit("rtc_key", key(Self.ownIdentity, 0, use: true))
+		try await wait { connections.first?.calls == ["microphone true"] }
+		let media = connections[0]
+		media.isChoosingScreen = true
+		call.setScreenShare(true)
+		await backend.setVideoStateDelay(.seconds(30))
+		call.setCamera(true)
+		try await wait { await backend.requests.last?.command == "rtc_set_video" }
+		call.setMicrophone(false)
+		try await wait { media.calls == ["microphone true", "camera true", "microphone false"] }
+		media.isChoosingScreen = false
+		try await wait { media.calls.last == "screen true" }
+		await cleanUp()
+	}
+
+	@Test func onlyStopsMediaWhileReconnecting() async throws {
+		let call = try await start()
+		await call.join()
+		await backend.emit("rtc_key", key(Self.ownIdentity, 0, use: true))
+		try await wait { connections.first?.calls == ["microphone true"] }
+		let media = connections[0]
+		media.onStateChange?(.reconnecting)
+		call.setCamera(true)
+		call.setMicrophone(false)
+		try await wait { media.calls.last == "microphone false" }
+		#expect(media.calls == ["microphone true", "microphone false"])
+		media.onStateChange?(.connected)
+		try await wait { media.calls.last == "camera true" }
+		await cleanUp()
+	}
+
 	@Test func leavesIfEndedWhileJoining() async throws {
 		let call = try await start()
 		await backend.setJoinDelay(.milliseconds(50))
@@ -374,6 +408,7 @@ private final class FakeMedia: MediaConnection {
 	let options: MediaConnectionOptions
 	var connectError: (any Error)?
 	var mediaError: (any Error)?
+	var isChoosingScreen = false
 	private(set) var url: String?
 	private(set) var token: String?
 	private(set) var keys: [RTCKey] = []
@@ -399,7 +434,12 @@ private final class FakeMedia: MediaConnection {
 	func subscribe(to identities: Set<String>) { self.identities = identities }
 	func setMicrophone(enabled: Bool) async throws { try change("microphone \(enabled)") }
 	func setCamera(enabled: Bool) async throws { try change("camera \(enabled)") }
-	func setScreenShare(enabled: Bool) async throws { try change("screen \(enabled)") }
+	func setScreenShare(enabled: Bool) async throws {
+		while isChoosingScreen {
+			try await Task.sleep(for: .milliseconds(5))
+		}
+		try change("screen \(enabled)")
+	}
 
 	private func change(_ call: String) throws {
 		if let mediaError {
@@ -417,6 +457,7 @@ private actor CallBackend: BackendConnection {
 	private var eventsBeforeJoin: [Message] = []
 	private var resumedKeys: [JSONValue]? = []
 	private var joinDelay = Duration.zero
+	private var videoStateDelay = Duration.zero
 	private var stream: AsyncThrowingStream<StreamMessage, any Error>.Continuation?
 
 	nonisolated var webAddress: URL? { nil }
@@ -424,6 +465,7 @@ private actor CallBackend: BackendConnection {
 	func setInitialEvents(_ events: [Message]) { initialEvents = events }
 	func setEventsBeforeJoin(_ events: [Message]) { eventsBeforeJoin = events }
 	func setResumedKeys(_ keys: [JSONValue]?) { resumedKeys = keys }
+	func setVideoStateDelay(_ delay: Duration) { videoStateDelay = delay }
 	func setJoinDelay(_ delay: Duration) { joinDelay = delay }
 
 	func emit(_ command: String, _ data: JSONValue) {
@@ -443,6 +485,9 @@ private actor CallBackend: BackendConnection {
 			}
 			try await Task.sleep(for: joinDelay + .milliseconds(5))
 			return ["member_id": "own", "url": "wss://own", "token": "own-token", "encrypted": true]
+		case "rtc_set_video":
+			try await Task.sleep(for: videoStateDelay)
+			return .null
 		case "rtc_resume":
 			guard let resumedKeys else {
 				throw BackendError.command("the call has ended")
