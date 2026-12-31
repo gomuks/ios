@@ -89,7 +89,8 @@ private struct UserProfileSection: View {
 				if let timeZone = profile.timeZone {
 					LabeledContent("Local time") {
 						SwiftUI.TimelineView(.periodic(from: .now, by: 1)) { timeline in
-							Text(timeline.date, format: Self.clockFormat(timeZone)).monospacedDigit()
+							// The time zone of the format would be ignored if it was given to the text.
+							Text(timeline.date.formatted(Self.clockFormat(timeZone))).monospacedDigit()
 						}
 					}
 				}
@@ -121,7 +122,7 @@ private struct UserProfileSection: View {
 	}
 
 	private static func clockFormat(_ timeZone: TimeZone) -> Date.FormatStyle {
-		var format = Date.FormatStyle.dateTime.weekday(.abbreviated).hour().minute().second().timeZone()
+		var format = Date.FormatStyle.dateTime.weekday(.abbreviated).hour().minute(.twoDigits).second(.twoDigits).timeZone()
 		format.timeZone = timeZone
 		return format
 	}
