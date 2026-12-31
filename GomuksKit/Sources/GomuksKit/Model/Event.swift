@@ -200,6 +200,8 @@ public enum EventType {
 	public static let roomAvatar = "m.room.avatar"
 	public static let joinRules = "m.room.join_rules"
 	public static let historyVisibility = "m.room.history_visibility"
+	public static let encryption = "m.room.encryption"
+	public static let tombstone = "m.room.tombstone"
 	public static let pinnedEvents = "m.room.pinned_events"
 	public static let redaction = "m.room.redaction"
 	public static let pollStart = "org.matrix.msc3381.poll.start"

@@ -32,9 +32,27 @@ public struct ShareTarget: Codable, Sendable, Hashable, Identifiable {
 extension BackendConnection {
 	public func isEncrypted(_ target: ShareTarget) async throws -> Bool {
 		let events = try await execute("get_specific_room_state", ["keys": [
-			["room_id": .string(target.id), "type": "m.room.encryption", "state_key": ""],
+			["room_id": .string(target.id), "type": .string(EventType.encryption), "state_key": ""],
 		]])
 		return events.array?.isEmpty == false
+	}
+
+	/// Returns the IDs of the rooms that the user can't send messages to.
+	public func readOnlyRooms(in targets: [ShareTarget], userID: String) async throws -> Set<String> {
+		let types = [EventType.powerLevels, EventType.create, EventType.encryption, EventType.tombstone]
+		let response = try await execute("get_specific_room_state", ["keys": .array(targets.flatMap { target in
+			types.map { ["room_id": .string(target.id), "type": .string($0), "state_key": ""] }
+		})])
+		let events = Dictionary(grouping: (response.array ?? []).compactMap(Event.init), by: \.roomID)
+		return Set(events.filter { _, state in
+			let powerLevels = PowerLevels(
+				content: state.first { $0.type == EventType.powerLevels }?.content,
+				createEvent: state.first { $0.type == EventType.create }
+			)
+			let isEncrypted = state.contains { $0.type == EventType.encryption }
+			return state.contains { $0.type == EventType.tombstone }
+				|| !powerLevels.canSendMessages(userID, isEncrypted: isEncrypted)
+		}.keys)
 	}
 
 	public func send(_ text: String, content: JSONValue? = nil, to target: ShareTarget) async throws {

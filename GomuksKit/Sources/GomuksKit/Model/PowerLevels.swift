@@ -66,6 +66,10 @@ public struct PowerLevels: Sendable {
 		level(of: userID) >= level(forEvent: EventType.redaction) && (sender == userID || can(userID, .redact))
 	}
 
+	public func canSendMessages(_ userID: String, isEncrypted: Bool) -> Bool {
+		level(of: userID) >= level(forEvent: isEncrypted ? EventType.encrypted : EventType.message)
+	}
+
 	public func settingLevel(of userID: String, to level: Int) -> JSONValue {
 		let users = (content["users"] ?? .object([:]))
 			.setting(userID, level == usersDefault ? nil : .int(Int64(level)))

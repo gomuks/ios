@@ -50,7 +50,7 @@ public struct StateDescription {
 			text = "\(sender) \(Self.describePins(content, previous))"
 		case EventType.powerLevels:
 			text = "\(sender) \(Self.describePowerLevels(content, previous, in: room))"
-		case "m.room.tombstone":
+		case EventType.tombstone:
 			let message = content["body"]?.nonEmptyString.map { " with the message: \($0)" } ?? "."
 			text = content["replacement_room"]?.nonEmptyString != nil
 				? "\(sender) replaced this room with a new one\(message)" : "\(sender) shut down this room\(message)"

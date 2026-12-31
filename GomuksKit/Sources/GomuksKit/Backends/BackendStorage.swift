@@ -15,6 +15,8 @@ public struct BackendStorage: Sendable {
 	public var credentials: KeychainItem<Credentials> { KeychainItem(account: name("backend")) }
 	public var pushIdentity: KeychainItem<PushIdentity> { KeychainItem(account: name("push")) }
 	public var shareTargets: KeychainItem<[ShareTarget]> { KeychainItem(account: name("share-targets")) }
+	/// The share targets that were read-only when the share extension last checked.
+	public var readOnlyRooms: KeychainItem<Set<String>> { KeychainItem(account: name("read-only-rooms")) }
 	public var unreadCount: KeychainItem<Int> { KeychainItem(account: name("unread-count")) }
 
 	/// Preferences and drafts.
@@ -44,6 +46,7 @@ public struct BackendStorage: Sendable {
 		credentials.delete()
 		pushIdentity.delete()
 		shareTargets.delete()
+		readOnlyRooms.delete()
 		unreadCount.delete()
 		if id != .original {
 			UserDefaults.standard.removePersistentDomain(forName: name("backend"))
