@@ -32,7 +32,10 @@ struct EventRow: View {
 			Group {
 				if item.kind.isSmall {
 					ReceiptLayout {
-						SmallEventView(item: item, room: room)
+						VStack(alignment: .leading, spacing: 2) {
+							SmallEventView(item: item, room: room)
+							reactions.padding(.leading, SmallEventView.textInset)
+						}
 						receipts
 					}
 					.padding(.vertical, 1)
@@ -196,6 +199,11 @@ struct EventRow: View {
 			.font(.caption2)
 			.foregroundStyle(.secondary)
 		}
+		reactions
+	}
+
+	@ViewBuilder
+	private var reactions: some View {
 		if !event.reactions.isEmpty, !item.isRedacted {
 			ReactionList(event: event, room: room)
 		}
@@ -282,14 +290,17 @@ struct SenderLine: View {
 }
 
 private struct SmallEventView: View {
+	static let textInset = avatarWidth + spacing
+	private static let avatarWidth = 36.0, spacing = 10.0
+
 	let item: TimelineItem
 	let room: RoomStore
 	@Environment(Session.self) private var session
 
 	var body: some View {
-		HStack(alignment: .firstTextBaseline, spacing: 10) {
+		HStack(alignment: .firstTextBaseline, spacing: Self.spacing) {
 			SenderAvatar(event: item.event, room: room, size: 18)
-				.frame(width: 36, alignment: .trailing)
+				.frame(width: Self.avatarWidth, alignment: .trailing)
 				.alignmentGuide(.firstTextBaseline) { $0.height * 0.78 }
 			Group {
 				if item.kind == .state, let description = StateDescription(item.event, in: room) {
