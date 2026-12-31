@@ -12,7 +12,9 @@ struct ThreadView: View {
 
 	init(context: RoomContext, rootID: String) {
 		self.rootID = rootID
-		_context = State(initialValue: RoomContext(room: context.room, client: context.client, threadRoot: rootID))
+		let threadContext = RoomContext(room: context.room, client: context.client, threadRoot: rootID)
+		threadContext.ignoresPermissions = context.ignoresPermissions
+		_context = State(initialValue: threadContext)
 	}
 
 	private var room: RoomStore { context.room }

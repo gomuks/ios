@@ -58,6 +58,9 @@ final class Session {
 			if let selectedRoomID, selectedRoomID != oldValue {
 				store.room(selectedRoomID)?.detached = nil
 			}
+			if let oldValue, selectedRoomID != oldValue {
+				roomContexts[oldValue]?.ignoresPermissions = false
+			}
 		}
 	}
 	var selectedRoom: RoomReference? { selectedRoomID.map { RoomReference(backendID: id, roomID: $0) } }

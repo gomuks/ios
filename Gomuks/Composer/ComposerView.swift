@@ -45,18 +45,22 @@ struct ComposerView: View {
 
 	var body: some View {
 		VStack(spacing: 8) {
-			if room.meta.isTombstoned {
-				TombstoneBar(room: room)
+			if room.meta.isTombstoned, !context.ignoresPermissions {
+				TombstoneBar(context: context)
 			} else if context.canSendMessages {
 				ComposerSuggestions(context: context, highlightsFirst: sendsOnReturn)
 				composer
 			} else {
-				Text("You don't have permission to send messages")
-					.font(.footnote)
-					.foregroundStyle(.secondary)
-					.padding(.horizontal, 16)
-					.padding(.vertical, 10)
-					.glassEffect()
+				VStack(spacing: 0) {
+					Text("You don't have permission to send messages")
+						.font(.footnote)
+						.foregroundStyle(.secondary)
+						.multilineTextAlignment(.center)
+					ShowComposerButton(context: context)
+				}
+				.padding(.horizontal, 20)
+				.padding(.top, 10)
+				.glassEffect(in: .rect(cornerRadius: 24))
 			}
 		}
 		.padding(.horizontal, 12)
@@ -702,10 +706,28 @@ extension Attachment {
 	}
 }
 
+private struct ShowComposerButton: View {
+	let context: RoomContext
+
+	var body: some View {
+		Button("Show composer anyway") {
+			withAnimation(.keyboard) { context.ignoresPermissions = true }
+			context.wantsFocus = true
+		}
+		.font(.footnote)
+		.buttonStyle(.plain)
+		.foregroundStyle(.tint)
+		.padding(.vertical, 10)
+		.contentShape(.rect)
+	}
+}
+
 private struct TombstoneBar: View {
-	let room: RoomStore
+	let context: RoomContext
 	@Environment(Session.self) private var session
 	@Environment(\.theme) private var theme
+
+	private var room: RoomStore { context.room }
 
 	private var fallbackText: String {
 		room.meta.replacementRoomID == nil ? "This room has been shut down" : "This room has been replaced"
@@ -713,11 +735,14 @@ private struct TombstoneBar: View {
 
 	var body: some View {
 		HStack {
-			Text(room.meta.tombstoneBody ?? fallbackText).font(.footnote)
+			VStack(alignment: .leading, spacing: 0) {
+				Text(room.meta.tombstoneBody ?? fallbackText).font(.footnote).padding(.top, 4)
+				ShowComposerButton(context: context)
+			}
 			Spacer()
 			if let replacement = room.meta.replacementRoomID {
 				Button("Go to new room") {
-					let via = room.stateEvent("m.room.tombstone").map { [MatrixID.serverName($0.sender)] } ?? []
+					let via = room.stateEvent(EventType.tombstone).map { [MatrixID.serverName($0.sender)] } ?? []
 					session.open(replacement, via: via, from: room.roomID)
 				}
 				.foregroundStyle(theme.onAccent)

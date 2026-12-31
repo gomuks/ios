@@ -24,12 +24,7 @@ struct EventMenu {
 
 	private var ownLevel: Int { powerLevels.level(of: client.userID) }
 
-	private var canSend: Bool {
-		let type = room.meta.isEncrypted ? EventType.encrypted : EventType.message
-		return !didFail && ownLevel >= powerLevels.level(forEvent: type)
-	}
-
-	var canReply: Bool { canSend && !isPending && context.editing == nil }
+	var canReply: Bool { context.canSendMessages && !didFail && !isPending && context.editing == nil }
 	var canReact: Bool { !didFail && !isPending && ownLevel >= powerLevels.level(forEvent: EventType.reaction) }
 
 	private var canRedact: Bool {

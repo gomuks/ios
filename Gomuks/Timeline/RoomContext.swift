@@ -58,6 +58,8 @@ final class RoomContext {
 	/// Text from a button that's copied after confirming.
 	var textToCopy: String?
 	var wantsFocus = false
+	/// Whether the composer was enabled manually in a room that is tombstoned or doesn't allow sending messages.
+	var ignoresPermissions = false
 	/// Fills in the first suggestion for the draft, or nil if there aren't any.
 	@ObservationIgnored var acceptSuggestion: (() -> Void)?
 	/// The thread event that new messages should have as their fallback reply target.
@@ -140,12 +142,12 @@ final class RoomContext {
 	}
 
 	var canSendMessages: Bool {
-		let type = room.meta.isEncrypted ? EventType.encrypted : EventType.message
-		let powerLevels = room.powerLevels
-		return powerLevels.level(of: client.userID) >= powerLevels.level(forEvent: type)
+		ignoresPermissions || room.powerLevels.canSendMessages(client.userID, isEncrypted: room.meta.isEncrypted)
 	}
 
-	var canAttach: Bool { canSendMessages && !room.meta.isTombstoned && !isEditingSticker }
+	var canAttach: Bool {
+		canSendMessages && (ignoresPermissions || !room.meta.isTombstoned) && !isEditingSticker
+	}
 
 	func canEdit(_ event: Event) -> Bool {
 		event.sender == client.userID && event.redactedBy == nil && !event.isPending && !event.isLocalEcho
