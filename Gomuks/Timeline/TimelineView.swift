@@ -90,6 +90,7 @@ struct TimelineView: UIViewRepresentable {
 		private var liftedEvent: EventRowID?
 		private var liftCount = 0
 		private var reactionBar: ReactionBarOverlay?
+		private var isClosingMenu = false
 		/// Whether the keyboard was closed by the context menu, or something was added to the composer from it.
 		private var hasMovedDuringMenu = false
 		private var hover: TimelineHover?
@@ -319,6 +320,7 @@ struct TimelineView: UIViewRepresentable {
 				return hasSwitched
 			}
 			snapshot.reconfigureItems(changed.map { .event($0.id) })
+			stopClosingMenu()
 
 			let isNewMessage = !previous.isEmpty && newItems.last.map { previous[$0.id] == nil } ?? false
 			if isAtBottom, isLive, !hasSwitched, isNewMessage, collectionView.window != nil, let flight = context.flight,
@@ -442,13 +444,7 @@ struct TimelineView: UIViewRepresentable {
 
 		func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
 			context.resizingItem = nil
-			// The closing animation of a context menu doesn't follow the timeline, so it has to be cut short.
-			if liftedEvent != nil {
-				for preview in menuPreviews.allObjects {
-					preview.isHidden = true
-				}
-				setLifted(nil)
-			}
+			stopClosingMenu()
 		}
 
 		func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -600,6 +596,7 @@ struct TimelineView: UIViewRepresentable {
 				setLifted(nil)
 				return
 			}
+			isClosingMenu = true
 			// Another menu can be opened before the animation finishes, even for the same message.
 			let lift = liftCount
 			animator.addCompletion { [weak self] in
@@ -607,6 +604,17 @@ struct TimelineView: UIViewRepresentable {
 					self?.setLifted(nil)
 				}
 			}
+		}
+
+		/// The closing animation doesn't follow the timeline, so it has to be cut short when the timeline moves.
+		private func stopClosingMenu() {
+			guard isClosingMenu else {
+				return
+			}
+			for preview in menuPreviews.allObjects {
+				preview.isHidden = true
+			}
+			setLifted(nil)
 		}
 
 		private func setLifted(_ id: EventRowID?) {
@@ -618,6 +626,7 @@ struct TimelineView: UIViewRepresentable {
 			liftedEvent = id
 			liftCount += 1
 			hasMovedDuringMenu = false
+			isClosingMenu = false
 		}
 
 		/// Makes the current preview disappear, unlike returning nil, which would display the cell upside down.
