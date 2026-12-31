@@ -290,7 +290,10 @@ struct TimelineView: UIViewRepresentable {
 		}
 
 		/// Returns whether the view was switched between live and detached timelines.
-		func update(items newItems: [TimelineItem], isLoading: Bool, isLive: Bool, usesBubbles: Bool) -> Bool {
+		func update(items allItems: [TimelineItem], isLoading: Bool, isLive: Bool, usesBubbles: Bool) -> Bool {
+			// Diffable data sources crash if there are duplicates.
+			var knownIDs: Set<EventRowID> = []
+			let newItems = allItems.filter { knownIDs.insert($0.id).inserted }
 			let hasNewLayout = usesBubbles != self.usesBubbles
 			self.usesBubbles = usesBubbles
 			let hasSwitched = isLive != self.isLive
