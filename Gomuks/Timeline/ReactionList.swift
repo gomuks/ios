@@ -4,6 +4,7 @@ import SwiftUI
 struct ReactionList: View {
 	let event: Event
 	let room: RoomStore
+	@Environment(Session.self) private var session
 
 	private var reactions: [(key: String, count: Int)] {
 		event.reactions.filter { $0.value > 0 }
@@ -12,9 +13,17 @@ struct ReactionList: View {
 	}
 
 	var body: some View {
+		let powerLevels = room.powerLevels
+		let ownLevel = powerLevels.level(of: session.client.userID)
+		let canReact = ownLevel >= powerLevels.level(forEvent: EventType.reaction)
+		let canUnreact = ownLevel >= powerLevels.level(forEvent: EventType.redaction)
 		FlowLayout(spacing: 6) {
 			ForEach(reactions, id: \.key) { reaction in
-				ReactionButton(event: event, room: room, reaction: reaction.key, count: reaction.count)
+				let isOwn = event.ownReactions[reaction.key]?.isEmpty == false
+				ReactionButton(
+					event: event, room: room, reaction: reaction.key, count: reaction.count, isOwn: isOwn,
+					canToggle: isOwn ? canUnreact : canReact
+				)
 			}
 		}
 		.padding(.top, 2)
@@ -26,12 +35,12 @@ private struct ReactionButton: View {
 	let room: RoomStore
 	let reaction: String
 	let count: Int
+	let isOwn: Bool
+	let canToggle: Bool
 
 	@Environment(Session.self) private var session
 	@State private var isLoading = false
 	@State private var senders: [String]?
-
-	private var isOwn: Bool { event.ownReactions[reaction]?.isEmpty == false }
 
 	var body: some View {
 		HStack(spacing: 4) {
@@ -64,12 +73,13 @@ private struct ReactionButton: View {
 				.presentationCompactAdaptation(.popover)
 		}
 		.accessibilityElement(children: .combine)
-		.accessibilityAddTraits(isOwn ? [.isButton, .isSelected] : .isButton)
+		.accessibilityAddTraits(isOwn ? .isSelected : [])
+		.accessibilityAddTraits(canToggle ? .isButton : [])
 		.accessibilityAction { toggle() }
 	}
 
 	private func toggle() {
-		guard !isLoading else {
+		guard canToggle, !isLoading else {
 			return
 		}
 		isLoading = true
