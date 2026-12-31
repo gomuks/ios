@@ -4,6 +4,7 @@ import SwiftUI
 /// A backend that messages can be shared with.
 struct ShareBackend: Identifiable {
 	let profile: BackendProfile
+	let storage: BackendStorage
 	let connection: any BackendConnection
 	let destinations: [ShareDestination]
 
@@ -17,16 +18,29 @@ struct ShareBackend: Identifiable {
 			else {
 				return nil
 			}
-			return ShareBackend(profile: profile, connection: connection, destinations: targets.map {
+			return ShareBackend(profile: profile, storage: storage, connection: connection, destinations: targets.map {
 				ShareDestination(backendID: profile.id, connection: connection, target: $0)
 			})
 		}
+	}
+
+	/// Returns nil if the permissions couldn't be checked.
+	func loadReadOnlyRooms() async -> Set<String>? {
+		guard let userID = profile.user?.id,
+			let rooms = try? await connection.readOnlyRooms(in: destinations.map(\.target), userID: userID)
+		else {
+			return nil
+		}
+		storage.readOnlyRooms.save(rooms)
+		return rooms
 	}
 }
 
 struct ShareView: View {
 	@State private var path: [ShareDestination]
 	@State private var query = ""
+	/// Starts with the results of the previous check, so that rooms don't usually disappear while choosing one.
+	@State private var readOnlyRooms: [BackendID: Set<String>]
 	let content: SharedContent
 	let onFinish: (_ isSent: Bool) -> Void
 
@@ -37,6 +51,9 @@ struct ShareView: View {
 		self.onFinish = onFinish
 		let backends = ShareBackend.all()
 		self.backends = backends
+		_readOnlyRooms = State(initialValue: Dictionary(uniqueKeysWithValues: backends.map {
+			($0.id, $0.storage.readOnlyRooms.load() ?? [])
+		}))
 		_path = State(initialValue: backends.flatMap(\.destinations).filter { $0.id == suggestedRoom })
 	}
 
@@ -60,16 +77,36 @@ struct ShareView: View {
 				}
 			}
 			.navigationDestination(for: ShareDestination.self) { destination in
-				ShareComposer(content: content, destination: destination) { onFinish(true) }
+				ShareComposer(content: content, destination: destination, isReadOnly: isReadOnly(destination)) {
+					onFinish(true)
+				}
 			}
 		}
+		.task { await checkPermissions() }
 		.tint(Color("AccentColor"))
+	}
+
+	private func isReadOnly(_ destination: ShareDestination) -> Bool {
+		readOnlyRooms[destination.backendID]?.contains(destination.target.id) ?? false
+	}
+
+	private func checkPermissions() async {
+		await withTaskGroup { group in
+			for backend in backends {
+				group.addTask { (backend.id, await backend.loadReadOnlyRooms()) }
+			}
+			for await (id, rooms) in group {
+				if let rooms {
+					withAnimation { readOnlyRooms[id] = rooms }
+				}
+			}
+		}
 	}
 
 	private var roomList: some View {
 		let searchable = query.searchable
 		let matches = backends.map { backend in
-			(backend.profile, backend.destinations.filter { $0.target.matches(searchable) })
+			(backend.profile, backend.destinations.filter { $0.target.matches(searchable) && !isReadOnly($0) })
 		}.filter { !$0.1.isEmpty }
 		return List {
 			ForEach(matches, id: \.0.id) { profile, destinations in
@@ -104,13 +141,14 @@ struct ShareView: View {
 private struct ShareComposer: View {
 	@Bindable var content: SharedContent
 	let destination: ShareDestination
+	let isReadOnly: Bool
 	let onSent: () -> Void
 
 	@State private var isSending = false
 	@State private var error: String?
 
 	private var canSend: Bool {
-		!content.isLoading && !isSending && content.uploads(for: destination).map {
+		!isReadOnly && !content.isLoading && !isSending && content.uploads(for: destination).map {
 			!$0.isEmpty || !content.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 		} ?? false
 	}
@@ -121,6 +159,9 @@ private struct ShareComposer: View {
 
 	var body: some View {
 		Form {
+			if isReadOnly {
+				Text("You don't have permission to send messages in this room").foregroundStyle(.secondary)
+			}
 			if content.isLoading {
 				ProgressView()
 			}
