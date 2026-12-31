@@ -80,4 +80,20 @@ struct ResyncTests {
 		#expect(room.timeline.map(\.rowID) == [2])
 		#expect(!room.isPaginating)
 	}
+
+	@Test func syncAfterPaginationDoesNotDuplicateEvents() async throws {
+		let (client, room) = try makeClient { _, _ in
+			["events": [Self.event(5, position: 11), Self.event(4, position: 10)], "has_more": false]
+		}
+		room.collectGarbage()
+		try await client.loadMoreHistory(room)
+		client.store.applySync(SyncComplete(["rooms": ["!a": [
+			"events": [Self.event(4), Self.event(5), Self.event(6)],
+			"timeline": [
+				["timeline_rowid": 10, "event_rowid": 4], ["timeline_rowid": 11, "event_rowid": 5],
+				["timeline_rowid": 12, "event_rowid": 6],
+			],
+		]]]))
+		#expect(room.timeline.map(\.rowID) == [4, 5, 6])
+	}
 }

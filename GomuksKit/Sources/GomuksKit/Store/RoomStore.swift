@@ -252,12 +252,13 @@ public final class RoomStore: Identifiable {
 		}
 		if sync.reset {
 			pollResponses = [:]
-			rows = sync.timeline ?? []
+			rows = []
+			rows = unknownRows(sync.timeline ?? [])
 			pendingEvents = []
 			commandOutputs = []
 			clearReceipts()
 		} else if let timeline = sync.timeline {
-			rows.append(contentsOf: timeline)
+			rows += unknownRows(timeline)
 		}
 		if sync.reset || !sync.events.isEmpty || sync.timeline?.isEmpty == false {
 			rebuildTimeline()
@@ -267,9 +268,17 @@ public final class RoomStore: Identifiable {
 
 	func applyPagination(events: [Event], related: [Event], receipts: [String: [Receipt]]) {
 		store(related.filter { eventsByRowID[$0.rowID] == nil } + events)
-		rows = events.reversed().map { TimelineRow(timelineRowID: $0.timelineRowID, eventRowID: $0.rowID) } + rows
+		rows = unknownRows(events.reversed().map {
+			TimelineRow(timelineRowID: $0.timelineRowID, eventRowID: $0.rowID)
+		}) + rows
 		rebuildTimeline()
 		apply(receipts)
+	}
+
+	/// History can be loaded before receiving the syncs that contain the same events, as they're sent separately.
+	private func unknownRows(_ new: [TimelineRow]) -> [TimelineRow] {
+		var known = Set(rows.map(\.eventRowID))
+		return new.filter { known.insert($0.eventRowID).inserted }
 	}
 
 	/// Replaces the given old rows with new history. Rows that were synced while loading the history are kept.
