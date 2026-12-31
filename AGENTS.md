@@ -140,6 +140,9 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   `URLComponents` doesn't escape.
 * The main thread only has 1 MB of stack on devices, but 8 MB in the simulator. `Text` values and views are resolved
   recursively, so nesting them based on message content can crash. `MessageLimitTests` covers this with a limited stack.
+* A `TextRenderer` with display padding wraps text at a different width than `Text.LayoutKey` and the measured size, which
+  puts spoilers in the wrong place.
+* `Text(date, format:)` ignores the time zone of the format. Use `Text(date.formatted(format))` for other time zones.
 * SwiftUI and TextKit 2 don't draw text at all if it's too large, and a `Text` with hundreds of interpolated parts is
   empty. Neither logs an error.
 * Donated interactions can't be listed, and the ones from old versions don't have a group. `SessionManager` deletes all of

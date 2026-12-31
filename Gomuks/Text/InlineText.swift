@@ -162,7 +162,8 @@ struct InlineText: View {
 			string.backgroundColor = Color(rgb: color)
 		}
 		if style.isPill, style.link != nil {
-			let padding = AttributedString("\u{a0}")
+			// Lines can break after a normal no-break space if the name is too long to fit on one line.
+			let padding = AttributedString("\u{202f}\u{202f}")
 			string = padding + string + padding
 		}
 		if isHidden(style), let spoiler = style.spoiler {
@@ -302,9 +303,9 @@ extension Text.Layout.Line {
 }
 
 /// Draws backgrounds for mentions and changes, and leaves out hidden spoilers.
+///
+/// This can't have any display padding, as the text would be wrapped at a different width than in `Text.LayoutKey`.
 private struct DecoratedTextRenderer: TextRenderer {
-	var displayPadding: EdgeInsets { EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4) }
-
 	func draw(layout: Text.Layout, in context: inout GraphicsContext) {
 		for line in layout {
 			for (change, bounds) in line.changes {
