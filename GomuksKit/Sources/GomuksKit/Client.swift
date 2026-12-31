@@ -471,16 +471,34 @@ public final class Client {
 		}
 		room.isPaginating = true
 		defer { room.isPaginating = false }
+		// The timeline can be reset while loading, in which case the loaded page doesn't connect to it anymore.
+		while try await !loadOlderPage(room) {}
+	}
+
+	/// Returns false if the timeline was reset.
+	private func loadOlderPage(_ room: RoomStore) async throws -> Bool {
 		let oldest = room.rows.first?.timelineRowID
-		let (events, related, receipts, hasMore) = try await paginate(
-			room, before: oldest ?? 0, limit: room.rows.count < 100 ? 50 : 100
-		)
-		guard room.rows.first?.timelineRowID == oldest else {
-			// The timeline was reset while loading, so this data doesn't connect to it anymore.
-			return
+		var wasReset: Bool { room.rows.first?.timelineRowID != oldest }
+		do {
+			let (events, related, receipts, hasMore) = try await paginate(
+				room, before: oldest ?? 0, limit: room.rows.count < 100 ? 50 : 100
+			)
+			guard !wasReset else {
+				return false
+			}
+			room.hasMoreHistory = hasMore
+			room.applyPagination(events: events, related: related, receipts: receipts)
+			return true
+		} catch {
+			// The backend cancels pagination when it resets the timeline, but the error can arrive before the new timeline.
+			for _ in 0..<20 where !wasReset {
+				try await Task.sleep(for: .milliseconds(100))
+			}
+			guard wasReset else {
+				throw error
+			}
+			return false
 		}
-		room.hasMoreHistory = hasMore
-		room.applyPagination(events: events, related: related, receipts: receipts)
 	}
 
 	/// Makes the backend forget the timeline of the room and load it from the homeserver again.

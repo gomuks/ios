@@ -56,4 +56,28 @@ struct ResyncTests {
 		#expect(room.hasMoreHistory)
 		#expect(!room.isPaginating)
 	}
+
+	@Test func paginationContinuesAfterReset() async throws {
+		let (client, room) = try makeClient { _, data in
+			guard data["max_timeline_id"] == 10 else {
+				throw BackendError.command("context canceled")
+			}
+			return ["events": [Self.event(4, position: 9)], "has_more": false]
+		}
+		let load = Task { try await client.loadMoreHistory(room) }
+		try await Task.sleep(for: .milliseconds(50))
+		client.store.applySync(SyncComplete(["rooms": ["!a": [
+			"events": [Self.event(5)], "reset": true, "timeline": [["timeline_rowid": 10, "event_rowid": 5]],
+		]]]))
+		try await load.value
+		#expect(room.timeline.map(\.rowID) == [4, 5])
+		#expect(!room.isPaginating)
+	}
+
+	@Test func paginationFailsWithoutReset() async throws {
+		let (client, room) = try makeClient { _, _ in throw BackendError.command("Failed") }
+		await #expect(throws: BackendError.self) { try await client.loadMoreHistory(room) }
+		#expect(room.timeline.map(\.rowID) == [2])
+		#expect(!room.isPaginating)
+	}
 }
