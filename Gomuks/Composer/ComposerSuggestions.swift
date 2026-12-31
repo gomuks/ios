@@ -190,6 +190,7 @@ private struct CommandList: View {
 		.scrollBounceBehavior(.basedOnSize)
 		.frame(maxHeight: 220)
 		.fixedSize(horizontal: false, vertical: true)
+		.clipShape(.rect(cornerRadius: 22))
 		.glassEffect(in: .rect(cornerRadius: 22))
 	}
 
