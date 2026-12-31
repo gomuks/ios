@@ -37,7 +37,7 @@ struct TimelineResize {
 		// The top of the message moves if there aren't enough newer messages to fill the screen.
 		let shift = change - (collectionView.contentOffset.y - oldOffset)
 		if abs(shift) >= 1 {
-			collectionView.layer.add(Self.animation("bounds.origin.y", from: shift), forKey: nil)
+			animate(collectionView.layer, "bounds.origin.y", from: shift)
 		}
 		var visible: Set<IndexPath> = []
 		for cell in collectionView.visibleCells {
@@ -46,14 +46,14 @@ struct TimelineResize {
 			cell.layer.removeAnimation(forKey: "bounds.size")
 			if let path = collectionView.indexPath(for: cell), path < indexPath {
 				visible.insert(path)
-				cell.layer.add(Self.animation("position.y", from: change), forKey: nil)
+				animate(cell.layer, "position.y", from: change)
 			}
 		}
 		for (path, snapshot) in snapshots where !visible.contains(path) {
 			UIView.performWithoutAnimation { collectionView.addSubview(snapshot) }
 			CATransaction.begin()
 			CATransaction.setCompletionBlock { snapshot.removeFromSuperview() }
-			snapshot.layer.add(Self.animation("position.y", from: change), forKey: nil)
+			animate(snapshot.layer, "position.y", from: change)
 			CATransaction.commit()
 		}
 	}
@@ -64,16 +64,17 @@ struct TimelineResize {
 		}
 	}
 
-	private static func animation(_ keyPath: String, from distance: Double) -> CAAnimation {
+	private func animate(_ layer: CALayer, _ keyPath: String, from distance: Double) {
 		let animation = CASpringAnimation(perceptualDuration: Animation.detailsDuration, bounce: 0)
 		animation.keyPath = keyPath
 		animation.isAdditive = true
 		animation.fromValue = distance
 		animation.toValue = 0
 		animation.duration = animation.settlingDuration
-		// SwiftUI animations start slightly later.
-		animation.beginTime = CACurrentMediaTime() + 0.025
+		// SwiftUI animations start slightly later. The time of the layer can be behind the global one, which would keep
+		// everything in its old place on top of the resized message until the layer catches up.
+		animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + 0.025
 		animation.fillMode = .backwards
-		return animation
+		layer.add(animation, forKey: nil)
 	}
 }
