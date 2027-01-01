@@ -85,7 +85,7 @@ private struct RoomBadge: View {
 	@Environment(\.theme) private var theme
 
 	private var count: Int {
-		[room.unreadHighlights, room.unreadNotifications, room.unreadMessages].first { $0 > 0 } ?? 0
+		[room.unreadMessages, room.unreadNotifications, room.unreadHighlights].first { $0 > 0 } ?? 0
 	}
 
 	private var color: Color {
