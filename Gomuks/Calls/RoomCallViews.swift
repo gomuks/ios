@@ -1,21 +1,50 @@
 import GomuksKit
 import SwiftUI
 
-/// Starts a call in a room.
-struct CallMenu: View {
+/// Opens the current call, or asks for confirmation using `CallConfirmation` if the user isn't in the call of the room.
+struct CallButton: View {
 	let room: RoomStore
+	@Binding var isConfirming: Bool
 	@Environment(Session.self) private var session
 	@Environment(CallManager.self) private var calls
 
 	var body: some View {
 		if calls.isActive(in: room.roomID, of: session) {
-			Button("Return to call", systemImage: "phone.fill") { calls.isExpanded = true }
-		} else {
-			Menu("Call", systemImage: "phone") {
-				Button("Voice Call", systemImage: "phone") { calls.start(in: room, of: session, hasVideo: false) }
-				Button("Video Call", systemImage: "video") { calls.start(in: room, of: session, hasVideo: true) }
+			Button("Return to call", systemImage: "phone.fill") {
+				session.panel = nil
+				calls.isExpanded = true
 			}
+		} else {
+			Button("Call", systemImage: "phone") { isConfirming = true }
 		}
+	}
+}
+
+struct CallConfirmation: ViewModifier {
+	let room: RoomStore
+	@Binding var isPresented: Bool
+	@Environment(Session.self) private var session
+	@Environment(CallManager.self) private var calls
+
+	private var title: String {
+		let name = room.meta.displayName
+		if room.rtc?.members.isEmpty == false {
+			return "Join the call in \(name)?"
+		}
+		return room.meta.dmUserID == nil ? "Start a call in \(name)?" : "Call \(name)?"
+	}
+
+	func body(content: Content) -> some View {
+		content.alert(title, isPresented: $isPresented) {
+			Button("Voice Call") { start(hasVideo: false) }
+			Button("Video Call") { start(hasVideo: true) }
+			Button("Cancel", role: .cancel) {}
+		}
+	}
+
+	private func start(hasVideo: Bool) {
+		session.panel = nil
+		calls.start(in: room, of: session, hasVideo: hasVideo)
 	}
 }
 

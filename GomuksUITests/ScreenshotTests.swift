@@ -104,8 +104,17 @@ final class ScreenshotTests: XCTestCase {
 		try openRoom()
 		sleep(1)
 		screenshot("call-room")
-		app.buttons["Call"].tap()
-		app.buttons["Video Call"].tap()
+		app.buttons["room-header"].tap()
+		let call = app.buttons["Call"].firstMatch
+		XCTAssertTrue(call.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("call-room-info")
+		call.tap()
+		let confirm = app.alerts.buttons["Video Call"]
+		XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+		sleep(1)
+		screenshot("call-confirmation")
+		confirm.tap()
 		let waiting = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Waiting…'")).firstMatch
 		let tiles = app.descendants(matching: .any).matching(identifier: "call-tile")
 		XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 30))

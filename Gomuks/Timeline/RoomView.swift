@@ -7,6 +7,7 @@ struct RoomView: View {
 	@Environment(Session.self) private var session
 	@Environment(\.scenePhase) private var scenePhase
 	@State private var width = Double.infinity
+	@State private var isConfirmingCall = false
 
 	private var room: RoomStore { context.room }
 	private var client: Client { session.client }
@@ -25,6 +26,7 @@ struct RoomView: View {
 			.onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar { toolbar }
+			.modifier(CallConfirmation(room: room, isPresented: $isConfirmingCall))
 			.modifier(FileDropTarget(context: context))
 			.modifier(MessageActions(context: context))
 			.task {
@@ -153,8 +155,8 @@ struct RoomView: View {
 				.accessibilityIdentifier("room-header")
 			}
 		}
-		if client.canCall(in: room) {
-			ToolbarItem(placement: .primaryAction) { CallMenu(room: room) }
+		if room.meta.dmUserID != nil, client.canCall(in: room) {
+			ToolbarItem(placement: .primaryAction) { CallButton(room: room, isConfirming: $isConfirmingCall) }
 		}
 		if !room.pinnedEvents.isEmpty {
 			ToolbarItem(placement: .primaryAction) {

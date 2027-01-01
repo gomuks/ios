@@ -6,6 +6,7 @@ struct RoomInfoView: View {
 	@Environment(Session.self) private var session
 	@State private var isConfirmingLeave = false
 	@State private var isEditing = false
+	@State private var isConfirmingCall = false
 
 	private var client: Client { session.client }
 
@@ -51,6 +52,9 @@ struct RoomInfoView: View {
 					NavigationLink(value: Panel.user(userID, roomID: room.roomID)) {
 						Label("View user", systemImage: "person.crop.circle")
 					}
+				}
+				if client.canCall(in: room) {
+					CallButton(room: room, isConfirming: $isConfirmingCall)
 				}
 			}
 			Section {
@@ -117,6 +121,7 @@ struct RoomInfoView: View {
 				}
 			}
 		}
+		.modifier(CallConfirmation(room: room, isPresented: $isConfirmingCall))
 		.sheet(isPresented: $isEditing) { RoomEditor(room: room) }
 		.task { try? await client.loadRoomState(room) }
 	}
