@@ -117,6 +117,8 @@ xcodebuild test -project Gomuks.xcodeproj -scheme Gomuks \
   special handling.
 * Jumping to a message outside the live timeline sets `RoomStore.detached`, which `RoomView` shows in place of the live
   timeline until pagination reaches the newest message. Don't merge the two: they may have a gap between them.
+* Jumps move the timeline instantly and `TimelineJump` slides it into place along with a snapshot of the old content. Don't
+  use animated scrolling instead: the target offset isn't exact, as the heights of cells are estimates until displayed.
 * `StableCell` and `redrawVisibleCells` in `TimelineView` work around UIKit and SwiftUI bugs: a crash from endless
   layout passes and new content in existing cells not being drawn. Don't remove them without testing both.
 * System context menus can't contain custom views, so `ReactionBarOverlay` places the reactions on top of the menu in

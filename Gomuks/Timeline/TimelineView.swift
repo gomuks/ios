@@ -41,11 +41,12 @@ struct TimelineView: UIViewRepresentable {
 		view.tintColor = UIColor(theme.accent)
 		coordinator.background = theme.background.map { UIColor($0) } ?? .systemBackground
 		coordinator.update(insets: insets, animated: context.transaction.animation != nil)
+		coordinator.prepareJump(self.context.scrollRequest)
 		let hasSwitched = coordinator.update(
 			items: items, isLoading: isLoading, isLive: isLive, usesBubbles: usesBubbles
 		)
 		coordinator.handleScrollRequest(
-			self.context.scrollRequest, target: self.context.highlightedEvent, animated: !hasSwitched
+			self.context.scrollRequest, target: self.context.highlightedEvent, hasSwitched: hasSwitched
 		)
 	}
 
@@ -95,6 +96,8 @@ struct TimelineView: UIViewRepresentable {
 		private var hasMovedDuringMenu = false
 		private var hover: TimelineHover?
 		private var resize: TimelineResize?
+		private var jump: TimelineJump?
+		private let creationTime = ContinuousClock.now
 		private var activeSwipe: (item: TimelineItem, state: ReplySwipe)?
 		var onReachStart: () -> Void = {}
 		var onReachEnd: () -> Void = {}
@@ -422,25 +425,89 @@ struct TimelineView: UIViewRepresentable {
 			collectionView.contentOffset.y <= -collectionView.contentInset.top + 40
 		}
 
-		func handleScrollRequest(_ request: Int, target: String?, animated: Bool) {
+		/// Has to be called before updating the items, as they're replaced when jumping to an event that isn't loaded.
+		func prepareJump(_ request: Int) {
+			guard request != handledScrollRequest else {
+				return
+			}
+			jump?.cancel()
+			jump = nil
+			// Rooms that are opened at a specific message are still being pushed.
+			guard collectionView.window != nil, creationTime.duration(to: .now) > .seconds(0.5),
+				!UIAccessibility.isReduceMotionEnabled
+			else {
+				return
+			}
+			jump = TimelineJump(from: visiblePositions, in: collectionView)
+		}
+
+		func handleScrollRequest(_ request: Int, target: String?, hasSwitched: Bool) {
 			guard request != handledScrollRequest else {
 				return
 			}
 			handledScrollRequest = request
-			if let target {
-				guard let item = items.values.first(where: { $0.receiptEventIDs.contains(target) }),
-					let indexPath = dataSource.indexPath(for: .event(item.id))
-				else {
-					return
-				}
-				// Cell heights are only estimates until they've been displayed, so one jump may not be enough.
+			guard let target else {
+				collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.contentInset.top), animated: false)
+				collectionView.layoutIfNeeded()
+				redrawVisibleCells()
+				animateJump(isOlder: false)
+				return
+			}
+			guard let item = items.values.first(where: { $0.receiptEventIDs.contains(target) }),
+				let indexPath = dataSource.indexPath(for: .event(item.id)), hasSwitched || !isFullyVisible(indexPath)
+			else {
+				return
+			}
+			let isOlder = isOlder(item, at: indexPath)
+			// Cell heights are only estimates until they've been displayed, so one jump may not be enough.
+			for _ in 0..<2 {
 				collectionView.scrollToItem(at: indexPath, at: .centeredVertically, animated: false)
 				collectionView.layoutIfNeeded()
-				collectionView.scrollToItem(at: indexPath, at: .centeredVertically, animated: false)
-				Task { remeasureVisibleCells() }
-			} else {
-				collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.contentInset.top), animated: animated)
 			}
+			remeasureVisibleCells()
+			collectionView.scrollToItem(at: indexPath, at: .centeredVertically, animated: false)
+			collectionView.layoutIfNeeded()
+			animateJump(isOlder: isOlder)
+		}
+
+		private func animateJump(isOlder: Bool) {
+			guard let jump else {
+				return
+			}
+			let moved = visiblePositions.lazy.compactMap { id, position in
+				jump.oldPositions[id].map { $0 - position }
+			}.first
+			let height = collectionView.bounds.height
+			jump.animate(distance: moved ?? (isOlder ? height : -height))
+		}
+
+		private var visiblePositions: [EventRowID: Double] {
+			var positions: [EventRowID: Double] = [:]
+			for indexPath in collectionView.indexPathsForVisibleItems {
+				if case .event(let id)? = dataSource.itemIdentifier(for: indexPath) {
+					positions[id] = visiblePosition(of: .event(id))
+				}
+			}
+			return positions
+		}
+
+		private func isFullyVisible(_ indexPath: IndexPath) -> Bool {
+			guard let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame else {
+				return false
+			}
+			let visible = collectionView.bounds.inset(by: collectionView.contentInset)
+			return frame.minY >= visible.minY && frame.maxY <= visible.maxY
+		}
+
+		/// Whether a message is older than the ones that were visible before jumping to it.
+		private func isOlder(_ item: TimelineItem, at indexPath: IndexPath) -> Bool {
+			guard let previous = jump?.oldPositions.keys.max() else {
+				return true
+			}
+			if let previousPath = dataSource.indexPath(for: .event(previous)) {
+				return indexPath > previousPath
+			}
+			return context.room.event(rowID: previous).map { item.event.timestamp < $0.timestamp } ?? true
 		}
 
 		// MARK: Delegate
