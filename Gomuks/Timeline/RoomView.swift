@@ -128,9 +128,11 @@ struct RoomView: View {
 		}
 	}
 
+	private var showsCallButton: Bool { room.meta.dmUserID != nil && client.canCall(in: room) }
+
 	private var maxHeaderWidth: Double {
 		let buttonWidth = 74.0
-		let trailingWidth = switch (client.canCall(in: room), !room.pinnedEvents.isEmpty) {
+		let trailingWidth = switch (showsCallButton, !room.pinnedEvents.isEmpty) {
 		case (false, false): 16.0
 		case (true, true): buttonWidth + 44
 		default: buttonWidth
@@ -155,7 +157,7 @@ struct RoomView: View {
 				.accessibilityIdentifier("room-header")
 			}
 		}
-		if room.meta.dmUserID != nil, client.canCall(in: room) {
+		if showsCallButton {
 			ToolbarItem(placement: .primaryAction) { CallButton(room: room, isConfirming: $isConfirmingCall) }
 		}
 		if !room.pinnedEvents.isEmpty {
