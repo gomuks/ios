@@ -66,7 +66,7 @@ struct WindowTint: UIViewRepresentable {
 	func updateUIView(_ view: TintView, context: Context) {
 		let fallback = ThemeColors.defaultAccent
 		let light = (colors.light ?? fallback.light).value, dark = (colors.dark ?? fallback.dark).value
-		view.color = UIColor { UIColor(rgb: $0.userInterfaceStyle == .dark ? dark : light) }
+		view.color = UIColor(light: light, dark: dark)
 	}
 
 	final class TintView: UIView {

@@ -8,6 +8,11 @@ extension UIColor {
 			alpha: 1
 		)
 	}
+
+	/// The system can resolve colors on any thread, so the closure must not be created in a main actor isolated context.
+	convenience init(light: UInt32, dark: UInt32) {
+		self.init { UIColor(rgb: $0.userInterfaceStyle == .dark ? dark : light) }
+	}
 }
 
 extension Color {
@@ -16,7 +21,7 @@ extension Color {
 	}
 
 	init(light: UInt32, dark: UInt32) {
-		self.init(uiColor: UIColor { UIColor(rgb: $0.userInterfaceStyle == .dark ? dark : light) })
+		self.init(uiColor: UIColor(light: light, dark: dark))
 	}
 
 	private static let senderColors: [Color] = [
